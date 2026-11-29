@@ -14,6 +14,11 @@ SRC_ROOT="$1"; SRC_FW="$2"; SRC_CONN="$3"; shift 3
 MAKE="${STABLE_PROVE_MAKE:-make}"
 BSH="${STABLE_PROVE_BOXSH:-$SRC_CONN/scripts/box.sh}"
 export FSR_LEASE_HOLDER="${FSR_LEASE_HOLDER:-stable-prove:$$}"
+# The pushes below run make as a child of `make stable BOX=<stable> BUMP=patch`: those command-line variables ride in
+# MAKEFLAGS/MAKEOVERRIDES, and BUMP=patch turned widget-push into `ship.sh --bump patch`, which committed "Bump to x.y.z"
+# on a main the proof never shipped (the guard then refused: HEAD is not the upstream main). A proof is never a bump,
+# and BOX is always passed explicitly, so the child make starts from a clean command line.
+mk() { env -u BUMP -u BOX_ENV -u ARGS -u MAKEFLAGS -u MAKEOVERRIDES -u MFLAGS "$MAKE" "$@"; }
 
 pick_box() {
     local all a pool cand=() waits="${STABLE_PROVE_WAIT:-600}" deadline
@@ -36,21 +41,21 @@ print(" ".join(k for k, v in i.items() if isinstance(v, dict) and v.get("ship_po
 }
 
 BOXX="$(pick_box)" || { echo "stable prove: no experimental box is free (pool boxes need ship_pool = true; pin one with PROVE_BOX=<alias>)" >&2; exit 3; }
-trap '$MAKE -s -C "$SRC_ROOT" box-release BOX="$BOXX" >/dev/null 2>&1 || true' EXIT
+trap 'mk -s -C "$SRC_ROOT" box-release BOX="$BOXX" >/dev/null 2>&1 || true' EXIT
 echo ">> stable prove: re-proving $* on experimental box $BOXX"
 rc=0; rest=(); conn_done=0
 for r in "$@"; do
     case "$r" in
         conn_main|fsr-playbook-framework)
             (( conn_done )) && continue; conn_done=1
-            FSR_SRC="$SRC_FW" $MAKE -C "$SRC_CONN" dev-push BOX="$BOXX" || { echo "stable prove: dev-push failed" >&2; rc=1; } ;;
+            FSR_SRC="$SRC_FW" mk -C "$SRC_CONN" dev-push BOX="$BOXX" || { echo "stable prove: dev-push failed" >&2; rc=1; } ;;
         agenticAssistant|agenticAssistantMonitor)
-            $MAKE -C "$SRC_ROOT" widget-push WIDGET="$r" WIDGETS_SRC="$SRC_ROOT/widgets-src" BOX="$BOXX" || { echo "stable prove: widget-push $r failed" >&2; rc=1; } ;;
+            mk -C "$SRC_ROOT" widget-push WIDGET="$r" WIDGETS_SRC="$SRC_ROOT/widgets-src" BOX="$BOXX" || { echo "stable prove: widget-push $r failed" >&2; rc=1; } ;;
         *) rest+=("$r") ;;
     esac
 done
 if (( ${#rest[@]} && rc == 0 )); then
     dirs=(); for r in "${rest[@]}"; do case "$r" in fsr_all_widgets) dirs+=("$SRC_ROOT") ;; esac; done
-    (( ${#dirs[@]} )) && { $MAKE -C "$SRC_ROOT" doctor BOX="$BOXX" SANITY=1 STAMP="$(IFS=:; echo "${dirs[*]}")" CONN_REPO="$SRC_CONN" || { echo "stable prove: doctor SANITY failed" >&2; rc=1; }; }
+    (( ${#dirs[@]} )) && { mk -C "$SRC_ROOT" doctor BOX="$BOXX" SANITY=1 STAMP="$(IFS=:; echo "${dirs[*]}")" CONN_REPO="$SRC_CONN" || { echo "stable prove: doctor SANITY failed" >&2; rc=1; }; }
 fi
 exit "$rc"

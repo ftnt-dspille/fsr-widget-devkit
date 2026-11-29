@@ -90,6 +90,16 @@ exit 0
     expect(l.filter((x) => /doctor/.test(x))[0]).toMatch(/doctor BOX=92 SANITY=1 STAMP=\/r CONN_REPO=\/conn/);
     expect(l.some((x) => /box-release BOX=92/.test(x))).toBe(true);
   });
+  test("the proof is never a bump: make stable's BUMP/BOX/MAKEFLAGS do not reach the child make (widget-push would bump and commit)", () => {
+    const fake = exe("envmake.sh", `#!/usr/bin/env bash
+echo "make $* | BUMP=\${BUMP-unset} MAKEFLAGS=\${MAKEFLAGS-unset} MAKEOVERRIDES=\${MAKEOVERRIDES-unset}" >> "$LOG"
+`);
+    const r = prove(["agenticAssistant", "conn_main"], { STABLE_PROVE_MAKE: fake, BUMP: "patch", BOX: "159", MAKEFLAGS: " -- BOX=159 BUMP=patch", MAKEOVERRIDES: "BOX=159 BUMP=patch" });
+    expect(r.code).toBe(0);
+    const l = log().filter((x) => /^make /.test(x));
+    expect(l.length).toBeGreaterThanOrEqual(3);
+    for (const x of l) expect(x).toMatch(/\| BUMP=unset MAKEFLAGS=unset MAKEOVERRIDES=unset$/);
+  });
   test("a box it cannot lease is exit 3 (the caller prints the commands), not a silent pass", () => {
     const r = prove(["conn_main"], { LEASE_RC: "2" });
     expect(r.code).toBe(3);
@@ -136,7 +146,9 @@ INSTALL_ENV env | grep '^DIST_STABLE='`], { encoding: "utf8", env: { PATH: proce
   });
   test("BUMP runs stable_bump.sh for the same-version conflicts only, carries the release-check record, and re-proves stale stamps", () => {
     expect(STABLE).toMatch(/select\(\.reason=="same-version"\)/);
-    expect(STABLE).toContain('stable_bump.sh" "$level"');
+    // from main's copy, not the invoking checkout's: a checkout on another branch has no stable_prove.sh (rc 127)
+    expect(STABLE).toContain('run_from_main.sh" stable_bump.sh "$level"');
+    expect(STABLE).toContain('run_from_main.sh" stable_prove.sh');
     expect(STABLE).toContain('"$RC_SH" carry');
     expect(STABLE).toContain("stable_prove.sh");
     expect(STABLE.indexOf("stable_bump.sh")).toBeLessThan(STABLE.indexOf("stable_prove.sh"));

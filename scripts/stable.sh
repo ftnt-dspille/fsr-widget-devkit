@@ -110,7 +110,7 @@ stable_pass() {
         if (( ${#repos[@]} )); then
             echo ">> BUMP=$level: version-only bump ship for: ${repos[*]} (through make ship; versions stay truthful in the repos)"
             mapfile -t old5 < <(five)
-            bash "$ROOT/scripts/stable_bump.sh" "$level" "${repos[@]}" || { echo "make stable: the bump ship failed; nothing was installed" >&2; exit 1; }
+            bash "$ROOT/scripts/run_from_main.sh" stable_bump.sh "$level" "${repos[@]}" || { echo "make stable: the bump ship failed; nothing was installed" >&2; exit 1; }
             # the mains moved: build from the new ones (the old trees stay until exit, for the release-check carry)
             stable_source_prepare "$ROOT" "$FSR_FRAMEWORK_REPO" "$CONN_REPO" || exit 1
             mapfile -t new5 < <(five)
@@ -123,7 +123,7 @@ stable_pass() {
         echo ">> stale or missing experimental-box stamps for: $unproven. Re-proving them on an experimental box (the door path's own steps)"
         rc=0
         # shellcheck disable=SC2086
-        bash "$ROOT/scripts/stable_prove.sh" "$SRC_ROOT" "$SRC_FW" "$SRC_CONN" $unproven || rc=$?
+        bash "$ROOT/scripts/run_from_main.sh" stable_prove.sh "$SRC_ROOT" "$SRC_FW" "$SRC_CONN" $unproven || rc=$?
         (( rc == 0 )) || echo "make stable: the re-proof did not complete (rc $rc)" >&2
         gather
     fi
