@@ -99,7 +99,10 @@ cmd_create() {
         declare -A fpid=()
         for r in "${REPOS[@]}"; do
             src="$(src_of "$r")"; rem="$(remote_of "$src")"
-            git -C "$src" fetch -q "$rem" main >"$flog/$r" 2>&1 &
+            # Bounded + no prompt: an ssh/credential remote with nothing to answer the prompt would
+            # otherwise hang tree creation forever (no terminal). A timeout surfaces as a named fetch
+            # failure below, which is far better than a silent hang; AT_NO_FETCH=1 skips this entirely.
+            GIT_TERMINAL_PROMPT=0 timeout "${AT_FETCH_TIMEOUT:-60}" git -C "$src" fetch -q "$rem" main >"$flog/$r" 2>&1 &
             fpid[$r]=$!
         done
         local failed=()

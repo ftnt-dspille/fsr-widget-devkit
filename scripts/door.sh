@@ -247,6 +247,11 @@ kind_of() {  # by what the tree holds, not by its name: the connector's main che
     else echo other; fi
 }
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
+# Currency check only: never let it hang. A remote that prompts (an ssh remote with no agent key,
+# a credential helper) would otherwise block the whole door with no terminal to answer. Disable the
+# prompt and bound the call; on timeout or failure the door reads the possibly-stale remote ref,
+# which is exactly what the trailing `|| true` at each call site already tolerates.
+fetch_main() { GIT_TERMINAL_PROMPT=0 timeout "${DOOR_FETCH_TIMEOUT:-30}" git -C "$1" fetch -q "$(remote_of "$1")" main >/dev/null 2>&1 || true; }
 branch_of() { git -C "$1" symbolic-ref --quiet --short HEAD 2>/dev/null || true; }
 base_of() { git -C "$1" merge-base HEAD "refs/remotes/$(remote_of "$1")/main" 2>/dev/null; }
 dirty_of() { [[ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" ]]; }
@@ -267,7 +272,7 @@ DIRS=()
 if [[ -n "$tree" ]]; then
     for d in "$tree/framework" "$tree/connector" "$tree/root/widgets-src/agenticAssistant" "$tree/root/widgets-src/agenticAssistantMonitor" "$tree/root"; do
         [[ -e "$d/.git" ]] || continue
-        git -C "$d" fetch -q "$(remote_of "$d")" main 2>/dev/null || true
+        fetch_main "$d"
         if (( $(ahead_of "$d") > 0 )) || dirty_of "$d" || [[ -n "$(untracked "$d")" ]]; then DIRS+=("$d")
         elif [[ -n "${BUMP:-}" && "${BUMP:-}" != none && "$mode" == ship && -n "$(branch_of "$d")" ]] \
              && case "$(kind_of "$d")" in connector|widget) true ;; *) false ;; esac; then DIRS+=("$d")   # a branch made to carry a version-only bump
@@ -278,7 +283,7 @@ else
     r="${DOOR_REPO:-}"
     if [[ -z "$r" ]]; then r="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repo; pass DOOR_REPO=<path>"
     elif [[ ! -d "$r" ]]; then r="$(bash "$HERE/scripts/repo_paths.sh" resolve "$r")" || die "cannot resolve '$r' to one tree; pass the path"; fi
-    git -C "$r" fetch -q "$(remote_of "$r")" main 2>/dev/null || true
+    fetch_main "$r"
     DIRS=("$r")
 fi
 for d in "${DIRS[@]}"; do ci_cmd status "$d" "$(main_name "$d")" | sed 's/^/door: /'; done
@@ -581,7 +586,7 @@ bundled_gate() {  # bundled_gate <framework dir>: the connector's required leg (
     local fw="$1" conn="$CONN" tmp="" py rc=0 d together=0
     for d in "${pushes[@]}"; do [[ "$(kind_of "$d")" == connector ]] && { conn="$d"; together=1; }; done   # shipping together: the connector's branch
     if (( ! together )); then   # not shipping: the connector as main has it
-        git -C "$CONN" fetch -q "$(remote_of "$CONN")" main 2>/dev/null || true
+        fetch_main "$CONN"
         tmp="$(mktemp -d "${TMPDIR:-/tmp}/door-bundled.XXXXXX")"; rm -rf "$tmp"
         git -C "$CONN" worktree add -q --detach "$tmp" "refs/remotes/$(remote_of "$CONN")/main" || die "cross-repo gate: cannot check out the connector's main from $CONN"
         conn="$tmp"

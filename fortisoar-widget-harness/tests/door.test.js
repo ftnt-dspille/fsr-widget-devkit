@@ -1146,3 +1146,41 @@ describe("make ship is per-change: scoped tests, no full suite, no CI wait; FULL
     expect(log().some((x) => /^python -m pytest -q --no-header -n auto/.test(x))).toBe(false);
   });
 });
+
+// The currency-check fetch must never hang the door. remote_of/fetch_main are extracted
+// from door.sh and exercised against a repo whose fetch blocks (a sleeping GIT_SSH_COMMAND):
+// fetch_main is bounded by DOOR_FETCH_TIMEOUT, so it returns in ~the timeout, not the hang.
+describe("door fetch_main is bounded and never hangs on a prompting/stalled remote", () => {
+  const DOORSH = process.env.DOOR_UNDER_TEST || path.join(ROOT, "scripts", "door.sh");
+  const defs = () => {
+    const src = fs.readFileSync(DOORSH, "utf8").split("\n");
+    const pick = (needle) => src.find((l) => l.includes(needle));
+    const rem = pick("remote_of() {");
+    const fm = pick("fetch_main() {");
+    if (!rem || !fm) throw new Error("remote_of/fetch_main not found in door.sh");
+    return `${rem}\n${fm}\n`;
+  };
+  const mkrepo = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "door-fm-"));
+    execFileSync("git", ["-C", d, "init", "-q"]);
+    execFileSync("git", ["-C", d, "commit", "-q", "--allow-empty", "-m", "x"], {
+      env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+    });
+    execFileSync("git", ["-C", d, "branch", "-M", "main"]);
+    execFileSync("git", ["-C", d, "remote", "add", "origin", "ssh://git@192.0.2.1:22/stall.git"]);
+    try { execFileSync("git", ["-C", d, "branch", "--set-upstream-to=origin/main", "main"]); } catch { /* no remote ref; remote_of still resolves origin */ }
+    return d;
+  };
+
+  test("fetch_main returns within the timeout when the remote stalls", () => {
+    const d = mkrepo();
+    const script = `${defs()}\nstart=$(date +%s)\nDOOR_FETCH_TIMEOUT=3 fetch_main "${d}"\nrc=$?\necho "rc=$rc elapsed=$(( $(date +%s) - start ))"\n`;
+    const r = spawnSync("bash", ["-c", script], { encoding: "utf8", timeout: 30000 });
+    fs.rmSync(d, { recursive: true, force: true });
+    const m = (r.stdout || "").match(/elapsed=(\d+)/);
+    expect(m).toBeTruthy();
+    // bounded: ~3s timeout + a little slack, nowhere near the 60s stall
+    expect(Number(m[1])).toBeLessThan(15);
+    expect(r.stdout).toMatch(/rc=0/); // tolerated via `|| true`, so the door proceeds
+  });
+});
