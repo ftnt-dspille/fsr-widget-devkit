@@ -20,6 +20,9 @@ beforeEach(() => {
   fs.renameSync(S.repo, dest); S.repo = dest;
   ok(git(["config", "core.hooksPath", path.join(S.tmp, "nohooks")]));
   put(".github/required-checks", "tooling\n");
+  // A ship path can still be tooling when main's tooling-paths lists it (the
+  // override): gen/* under the connector's shipped dir is a generated dev input.
+  put(".github/tooling-paths", "connector-fsr-agentic-assistant/gen/*\n");
   put("connector-fsr-agentic-assistant/connector.py", "c\n");
   put("connector-fsr-agentic-assistant/requirements.txt", "r==1\n");
   put("scripts/live_autonomy.py", "l\n"); put("tests/t.py", "t\n"); put("Makefile", "m\n"); put("docs/a.md", "d\n");
@@ -41,8 +44,23 @@ test("scripts, tests, Makefile and docs only: tooling", () => {
   put("scripts/live_autonomy.py", "l2\n"); put("tests/t.py", "t2\n"); put("Makefile", "m2\n"); put("docs/a.md", "d2\n");
   commitAll("tooling");
   const r = run();
-  expect(r.out).toMatch(/classified tooling \(all 4 path\(s\) are outside conn_main's package inputs/);
+  expect(r.out).toMatch(/classified tooling \(all 4 path\(s\)/);
+  expect(r.out).toMatch(/outside conn_main's package inputs/);
   expect(r.code).toBe(0);
+});
+
+test("a path under a ship glob but on main's tooling-paths is tooling (the override)", () => {
+  put("connector-fsr-agentic-assistant/gen/schema.py", "g2\n"); commitAll("generated");
+  const r = run();
+  expect(r.out).toMatch(/classified tooling \(all 1 path\(s\)/);
+  expect(r.code).toBe(0);
+});
+
+test("a ship path NOT on tooling-paths is still shipped, alongside an overridden one", () => {
+  put("connector-fsr-agentic-assistant/gen/schema.py", "g2\n");
+  put("connector-fsr-agentic-assistant/connector.py", "c2\n"); commitAll("mixed");
+  const r = run();
+  expect(r.out).toMatch(/classified shipped \(package input path\(s\): connector-fsr-agentic-assistant\/connector\.py\)/);
 });
 
 test("a path in the package dir is shipped, naming it", () => {
@@ -119,7 +137,7 @@ test("the connector's real main checkout is named fsr-playbook-builder: it still
   const dest = path.join(S.tmp, "fsr-playbook-builder");
   fs.renameSync(S.repo, dest); S.repo = dest;
   put("tests/t.py", "t2\n"); put("docs/a.md", "d2\n"); commitAll("tooling");
-  expect(run().out).toMatch(/classified tooling \(all 2 path\(s\) are outside fsr-playbook-builder's package inputs/);
+  expect(run().out).toMatch(/classified tooling \(all 2 path\(s\).*outside fsr-playbook-builder's package inputs/);
   ok(git(["checkout", "-q", "feat/x"]));
   put("connector-fsr-agentic-assistant/connector.py", "c2\n"); commitAll("package");
   expect(run().out).toMatch(/classified shipped \(package input path\(s\): connector-fsr-agentic-assistant\/connector\.py\)/);

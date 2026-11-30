@@ -179,6 +179,18 @@ is_package_input() {  # is_package_input <path> <inputs...>
   done
   return 1
 }
+# A path under a `ship` glob is still tooling when main's .github/tooling-paths
+# lists it: the ship lines are coarse (the framework ships the whole fsr_playbooks
+# tree), and dev-only files in there -- tests and the offline sim fixtures -- do
+# not change what a box runs, so their proof is CI, not a box stamp. .github/ is
+# never overridden: the policy itself is always shipped.
+matches_tooling() {  # matches_tooling <path>: path matches a main tooling-paths glob
+  local p="$1" glob
+  case "$p" in .github/*) return 1 ;; esac
+  [ -n "$tooling_globs" ] || return 1
+  while IFS= read -r glob; do [ -n "$glob" ] && [[ "$p" == $glob ]] && return 0; done <<< "$tooling_globs"
+  return 1
+}
 pkg_inputs="$(package_inputs "$name" || true)"
 # The connector's main checkout is the bare-repo worktree "fsr-playbook-builder", but package-inputs names
 # it conn_main (the name its stable guard and its path use): same repo, one set of lines.
@@ -193,11 +205,11 @@ if [ -n "$pkg_inputs" ]; then
     [ -n "$st" ] || continue
     for p in "$p1" ${p2:+"$p2"}; do
       n=$((n+1))
-      if is_package_input "$p" "${_in[@]}"; then off="$off $p"; fi
+      if is_package_input "$p" "${_in[@]}" && ! matches_tooling "$p"; then off="$off $p"; fi
     done
   done < <(g diff --name-status -M "$mb" "$head")
   if [ "$n" -gt 0 ] && [ -z "$off" ]; then
-    CLASS=tooling; class_why="all $n path(s) are outside $name's package inputs (${_in[*]})"
+    CLASS=tooling; class_why="all $n path(s) are tooling: on main's .github/tooling-paths, or outside $name's package inputs (${_in[*]})"
   else
     class_why="package input path(s):${off:- (empty diff)}"
   fi

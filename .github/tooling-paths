@@ -36,6 +36,7 @@ fortisoar-widget-harness/tests/promoteGate.hook.test.js
 fortisoar-widget-harness/tests/promoteGate.ci.test.js
 fortisoar-widget-harness/tests/promoteGate.tooling.test.js
 fortisoar-widget-harness/tests/promoteGate.push.test.js
+fortisoar-widget-harness/tests/promoteGate.packageInputs.test.js
 fortisoar-widget-harness/tests/liveSanityScope.test.js
 fortisoar-widget-harness/tests/lapBudget.test.js
 fortisoar-widget-harness/tests/promoteRunsMain.test.js
@@ -50,3 +51,10 @@ KNOWLEDGEBASE.md
 docs/*.md
 scripts/release_check.sh
 fortisoar-widget-harness/tests/releaseCheck.test.js
+# Framework dev-only files under the coarse `fsr_playbooks` ship glob: the
+# offline sim fixtures and the framework tests. They do not change what a box
+# runs (the sim is the box-free test substrate; tests are not installed), so
+# their proof is CI, not a box stamp. See scripts/promote.sh matches_tooling.
+fsr_playbooks/mcp_server/_sim_client.py
+fsr_playbooks/mcp_server/_sim_fixtures.py
+fsr_playbooks/tests/*
