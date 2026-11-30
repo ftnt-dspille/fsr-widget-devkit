@@ -216,4 +216,16 @@ touch "${site}/brokenpkg/__init__.py"
     expect(r.status).not.toBe(0);
     expect(r.stdout).toMatch(/NOT READY: venv imports still broken: brokenpkg/);
   });
+
+  test("the framework module resolving OUTSIDE the tree is NOT READY (shared-venv leak guard)", () => {
+    // brokenpkg is importable but lives on the probe's site dir, not in the
+    // tree's framework -- the symptom of one venv symlinked across worktrees.
+    const { w } = checkedWorld({ broken: false });
+    w.env.AT_SELFCHECK_FW_MODULE = "brokenpkg";
+    const r = at(w.env, "create", "s5");
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toMatch(/NOT READY:.*brokenpkg resolves to .*not inside the tree framework/);
+    expect(r.stdout).toMatch(/shared-venv leak/);
+    expect(r.stdout).not.toMatch(/agent_tree: READY/);
+  });
 });

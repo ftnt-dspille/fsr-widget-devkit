@@ -298,6 +298,21 @@ cmd_selfcheck() {
     got="$( (eval "$(cmd_env "$name")"; "$mk" -s -C "$tree/connector" framework-path 2>/dev/null | tail -1) )"
     got="$( (cd "$got" 2>/dev/null && pwd -P) || echo "$got")"
     [[ "$got" == "$fw" ]] || why+=("make framework-path is '${got:-nothing}', not the tree framework $fw")
+    # Shared-venv leak guard. The dev venv is one directory symlinked into every
+    # tree, and its editable .pth points at whichever checkout last installed it,
+    # so a module that resolves OUTSIDE this tree means the tree is importing
+    # another checkout's code. The env puts the tree framework on PYTHONPATH;
+    # assert fsr_playbooks actually resolves there (loud at create, never a
+    # silent wrong import). The connector's dev setup is per-use, so it is a
+    # warning, not a failure, to avoid a false alarm before that setup runs.
+    local fwmod="${AT_SELFCHECK_FW_MODULE:-fsr_playbooks}" floc cdir cloc
+    if [[ -x "$py" && " $imports " == *" $fwmod "* ]]; then
+        floc="$(PYTHONPATH="$pp" "$py" -c 'import os,importlib,sys;m=importlib.import_module(sys.argv[1]);print(os.path.realpath(os.path.dirname(m.__file__)))' "$fwmod" 2>/dev/null || true)"
+        [[ -n "$floc" && "$floc" == "$fw"/* ]] || why+=("$fwmod resolves to '${floc:-nothing}', not inside the tree framework $fw (shared-venv leak)")
+        cdir="$(cd "$tree/connector" && pwd -P)"
+        cloc="$( (eval "$(cmd_env "$name")"; "$py" -c 'import os,fsr_soc_triage as m;print(os.path.realpath(os.path.dirname(m.__file__)))' 2>/dev/null) || true)"
+        [[ -z "$cloc" || "$cloc" == "$cdir"/* ]] || echo "agent_tree: selfcheck: WARNING fsr_soc_triage resolves to '$cloc', not inside the tree connector $cdir (shared-venv leak; the connector's dev setup may re-point it on first use)" >&2
+    fi
     log="$(mktemp "${TMPDIR:-/tmp}/agent-tree-doctor.XXXXXX")"
     if ! (eval "$(cmd_env "$name")"; "$mk" --no-print-directory -C "$tree/root" doctor LOCAL=1 CONN_REPO="$tree/connector") >"$log" 2>&1; then
         why+=("make doctor LOCAL=1 failed: $(grep -v '^[[:space:]]*$' "$log" | tail -1 | cut -c1-200)")
