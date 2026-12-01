@@ -210,9 +210,11 @@ cmd_env() {
 # tools will resolve is inside the tree, and every repo is where agent-tree.json says.
 cmd_verify() {
     local name="${1:?NAME required}" tree="$TREES/$1" bad=0 r dest top
+    local -a tree_repos=()
     [[ -f "$tree/agent-tree.json" ]] || die "no tree $tree"
     for r in "${REPOS[@]}"; do
         dest="$(dest_of "$tree" "$r")"
+        tree_repos+=("$dest")
         top="$(git -C "$dest" rev-parse --show-toplevel 2>/dev/null || true)"
         if [[ "$(cd "$dest" 2>/dev/null && pwd -P)" != "$(cd "${top:-/nonexistent}" 2>/dev/null && pwd -P)" ]]; then
             echo "FAIL $r: $dest is not its own worktree (top=$top)" >&2; bad=1
@@ -233,7 +235,8 @@ cmd_verify() {
     fi
     # The hooks that run in this tree's repos are the one central copy, at root main's guard.
     # The central hooks are machine state; a fixture world without them sets AT_NO_HOOKS_CHECK=1.
-    [[ "${AT_NO_HOOKS_CHECK:-}" == 1 ]] || bash "$HERE/scripts/hooks_central.sh" check >&2 || bad=1
+    # Only the repos THIS tree holds: another session's new widget repo (no hooks yet) is not this tree's problem.
+    [[ "${AT_NO_HOOKS_CHECK:-}" == 1 ]] || bash "$HERE/scripts/hooks_central.sh" check "${tree_repos[@]}" >&2 || bad=1
     # Plain python (not pytest, whose conftest fixes sys.path) in the tree must
     # import the tree's framework, not the shared venv's editable checkout.
     local py got; py="$(bash "$tree/connector/scripts/dev_env.sh" python 2>/dev/null || true)"

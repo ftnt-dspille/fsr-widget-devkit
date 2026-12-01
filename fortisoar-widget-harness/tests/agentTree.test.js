@@ -155,6 +155,47 @@ exit 0
   });
 });
 
+describe("verify checks the central git hooks only in the repos the tree holds", () => {
+  // Live: a widget repo another session had just created (no central hooks yet) failed the
+  // stable bump's tree build, though the bump touched only the connector.
+  function hooksWorld() {
+    const w = world();
+    const r = w.root.dir;
+    g(r, "checkout", "-q", "main"); g(r, "merge", "-q", "--ff-only", "origin/main");
+    fs.mkdirSync(path.join(r, "scripts", "githooks"), { recursive: true });
+    fs.writeFileSync(path.join(r, "scripts", "githooks", "reference-transaction"), "#!/usr/bin/env bash\nexit 0\n");
+    g(r, "add", "-A"); g(r, "commit", "-q", "-m", "guard"); g(r, "push", "-q", "origin", "main");
+    g(r, "checkout", "-q", "someone/else");
+    const stranger = path.join(r, "widgets-src", "strangerWidget");        // someone else's new repo, no hooks
+    fs.mkdirSync(stranger, { recursive: true }); g(stranger, "init", "-q", "-b", "main");
+    const env = { ...w.env, FSR_ROOT_DIR: r, FSR_HOOKS_DIR: path.join(T, "share", "fsr-hooks"), HOME: T };
+    expect(at(env, "create", "h1").status).toBe(0);
+    const tree = path.join(T, "trees", "h1");
+    const repos = [path.join(tree, "root"), path.join(tree, "framework"), path.join(tree, "connector"),
+                   path.join(tree, "root", "widgets-src", "agenticAssistant"),
+                   path.join(tree, "root", "widgets-src", "agenticAssistantMonitor")];
+    const inst = spawnSync("bash", [path.join(ROOT, "scripts", "hooks_central.sh"), "install", ...repos], { env, encoding: "utf8" });
+    expect(inst.status).toBe(0);
+    delete env.AT_NO_HOOKS_CHECK;
+    return { env, stranger };
+  }
+
+  test("an unrelated widget repo without hooks does not fail the tree's verify", () => {
+    const { env } = hooksWorld();
+    const r = at(env, "verify", "h1");
+    expect(r.stderr).not.toMatch(/strangerWidget/);
+    expect(r.stdout).toMatch(/verify OK/);
+  });
+
+  test("a repo IN the tree that lost its hooks still fails verify, by name", () => {
+    const { env } = hooksWorld();
+    g(path.join(T, "trees", "h1", "connector"), "config", "core.hooksPath", "/dev/null");
+    const r = at(env, "verify", "h1");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/connector core\.hooksPath=/);
+  });
+});
+
 describe("selfcheck: the tree proves itself usable before anyone is sent into it", () => {
   // A fake make answers framework-path (FAKE_FW) and doctor (FAKE_DOCTOR_RC); a
   // package dir without __init__.py (the pluggy/pyyaml symptom) sits on the probe's path.
