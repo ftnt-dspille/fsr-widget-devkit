@@ -400,6 +400,20 @@ Chart widgets commonly branch their header CSS on `page === 'dashboard'` (see `r
 > → `close($scope.config)`. The harness lint rule **`edit-config-inject`** fails the
 > ship if `edit.html` binds `config.*` but `edit.controller.js` doesn't inject `config`.
 
+**The modal must close with a result built from the injected `config`.** The shell opens the
+edit modal with `angular.copy(config)` and then REPLACES the widget's saved config with whatever
+the modal closes with. That copy carries the platform's own keys (`wid` ties the save to this
+widget on the dashboard, plus `visibility`, ...). A result built from scratch (for example
+`close(normalize($scope.config))` where `$scope.config` was assembled field by field) drops them:
+the dashboard save matches no widget, the placement stays `{wid}` with no settings, and the view
+shows its "needs configuration" state again. It is silent everywhere else: the harness saves
+`$scope.config` directly and never uses the close result, unit tests build their own config, and
+the other lints pass. Start from the injected object (as the skeleton does) and close with it; the
+`edit-close-drops-platform-config` rule in `lint-angular` and the push-time lint now fails a
+controller that does not. Opt out with `// lint-allow: edit-config-keys` only if the result is
+deliberately not the config. To check a real box, read the dashboard record
+(`GET /api/3/dashboard/<uuid>`): the widget's `config` must hold its settings, not just `wid`.
+
 ### 5.3 Injectables you will almost always want
 
 Group | Typical for | Injectables
