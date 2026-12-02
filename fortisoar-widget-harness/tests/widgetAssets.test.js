@@ -54,6 +54,31 @@ describe("buildWidgetAssets", () => {
     expect(js).not.toMatch(/: number/);
   });
 
+  test("a rebuild of unchanged source leaves the compiled file untouched (no truncate-and-rewrite window for parallel readers)", () => {
+    const dir = makeWidget(tmpRoot(), "stable", { tsSource: GOOD_TS });
+    const out = path.join(dir, "widgetAssets", "js", "helper.js");
+    buildWidgetAssets(dir);
+    const before = fs.statSync(out);
+    fs.utimesSync(out, new Date(1e12), new Date(1e12));
+    const marked = fs.statSync(out).mtimeMs;
+    buildWidgetAssets(dir);
+    const after = fs.statSync(out);
+    expect(after.mtimeMs).toBe(marked);
+    expect(after.ino).toBe(before.ino);
+  });
+
+  test("changed source is installed by replacing the file, never by rewriting it in place", () => {
+    const dir = makeWidget(tmpRoot(), "changed", { tsSource: GOOD_TS });
+    const out = path.join(dir, "widgetAssets", "js", "helper.js");
+    buildWidgetAssets(dir);
+    const ino = fs.statSync(out).ino;
+    fs.writeFileSync(path.join(dir, "widgetAssets", "js", "helper.ts"), GOOD_TS + "const more: number = 7;\n");
+    buildWidgetAssets(dir);
+    expect(fs.readFileSync(out, "utf8")).toMatch(/const more = 7;/);
+    expect(fs.statSync(out).ino).not.toBe(ino);
+    expect(fs.readdirSync(path.dirname(out)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
   test("a dir with no tsconfig.json is skipped and nothing is written", () => {
     const dir = makeWidget(tmpRoot(), "plain", { tsSource: GOOD_TS, withTsconfig: false });
     expect(buildWidgetAssets(dir)).toBe(false);

@@ -9,6 +9,7 @@
 // not compiled output, so it is never itself generated.
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
@@ -31,15 +32,45 @@ function widgetRoots() {
 function buildWidgetAssets(widgetDir) {
   const cfg = path.join(widgetDir, "tsconfig.json");
   if (!fs.existsSync(cfg)) return false;
-  const r = spawnSync(process.execPath, [TSC, "-p", cfg], {
-    cwd: widgetDir,
-    encoding: "utf8",
-  });
-  if (r.status !== 0) {
-    const out = `${r.stdout || ""}${r.stderr || ""}`.trim();
-    throw new Error(`widget TypeScript build failed (${cfg}, tsc exit ${r.status})\n${out}`);
+  // Never let tsc write beside the source: it truncates the .js then rewrites it, and a
+  // parallel jest worker (or the dev server) that requires the file in that window gets an
+  // empty module ("R.xxx is not a function"). Several harness suites boot the server or the
+  // packager, each of which rebuilds, in parallel with the widget suites. So emit to a temp
+  // dir, then install each file by rename, and only when its bytes changed.
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "widget-build-"));
+  try {
+    const r = spawnSync(process.execPath, [TSC, "-p", cfg, "--outDir", stage, "--rootDir", widgetDir], {
+      cwd: widgetDir,
+      encoding: "utf8",
+    });
+    if (r.status !== 0) {
+      const out = `${r.stdout || ""}${r.stderr || ""}`.trim();
+      throw new Error(`widget TypeScript build failed (${cfg}, tsc exit ${r.status})\n${out}`);
+    }
+    installTree(stage, widgetDir);
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
   }
   return true;
+}
+
+function installTree(from, to) {
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const src = path.join(from, e.name);
+    const dst = path.join(to, e.name);
+    if (e.isDirectory()) {
+      fs.mkdirSync(dst, { recursive: true });
+      installTree(src, dst);
+      continue;
+    }
+    const next = fs.readFileSync(src);
+    try {
+      if (next.equals(fs.readFileSync(dst))) continue;
+    } catch (_) { /* absent: install */ }
+    const tmp = `${dst}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, next);
+    fs.renameSync(tmp, dst);
+  }
 }
 
 // Compile every widget dir under each root that carries a tsconfig.json.
