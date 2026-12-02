@@ -486,6 +486,38 @@ function htmlTagBalanceErrors(source: string): Array<{ tag: string; opens: numbe
 /* Pure lint pass over a widget's in-memory state. Inputs: parsed info.json,
    a map of filename->source, and pre-computed metadata. Returns
    { errors, warnings } where each issue is { code, message, file?, fixable? }. */
+/* The shell opens the edit modal with a COPY of the widget's saved config and then REPLACES the
+   saved config with whatever the modal closes with. That copy carries the platform's own keys
+   (`wid` ties the save to the right widget on the dashboard, `visibility`, ...). A result built
+   from scratch drops them, the dashboard save then matches no widget, and the config silently
+   never persists -- while the harness (which saves $scope.config directly), lint and unit tests
+   all stay green. Returns the 1-based line of the offending close, or 0 when the controller does
+   not close the modal, opts out with `// lint-allow: edit-config-keys`, or builds its result
+   from the injected `config`: edited in place (`$scope.config = config`), or copied / extended /
+   assigned / spread into the result. `config` after a dot (`$scope.config`) is not the injected local. */
+function editCloseDropsConfigLine(src: string): number {
+  const lines = src.split("\n");
+  const closeIdx = lines.findIndex((l) => /\$uibModalInstance\s*\.\s*close\s*\(/.test(l));
+  if (closeIdx < 0 || /lint-allow:\s*edit-config-keys/.test(src)) return 0;
+  const injected = "(?<![.\\w$])config\\b";
+  const carries = [
+    new RegExp("\\$scope\\.config\\s*=\\s*" + injected),
+    new RegExp("\\bvm\\.config\\s*=\\s*" + injected),
+    new RegExp("(?:angular\\.(?:copy|extend|merge)|Object\\.assign)\\s*\\([^;]*?" + injected),
+    /\.\.\.\s*config\b/, // spread: `...config` (`...$scope.config` has $scope between)
+    new RegExp("\\$uibModalInstance\\s*\\.\\s*close\\(\\s*" + injected + "\\s*\\)"),
+  ].some((re) => re.test(src));
+  return carries ? 0 : closeIdx + 1;
+}
+
+const EDIT_CLOSE_DROPS_CONFIG_MESSAGE =
+  "edit.controller.js closes the modal with a result that is not built from the injected `config`. " +
+  "The platform replaces the saved config with that result, so its own keys (wid, visibility) are lost " +
+  "and the save matches no widget: the settings never persist. Start from the injected config: " +
+  "`$scope.config = config` and edit it in place, or " +
+  "`$uibModalInstance.close(angular.extend(angular.copy(config), mine))`. " +
+  "Add `// lint-allow: edit-config-keys` only if the result is deliberately not the config.";
+
 function lintWidget(opts?: LintOpts): LintResult {
   const {
     info,
@@ -751,6 +783,17 @@ function lintWidget(opts?: LintOpts): LintResult {
     }
   }
 
+  if (files["edit.controller.js"]) {
+    const closeLine = editCloseDropsConfigLine(files["edit.controller.js"]);
+    if (closeLine) {
+      errors.push({
+        code: "edit-close-drops-platform-config",
+        file: "edit.controller.js",
+        message: `line ${closeLine}: ` + EDIT_CLOSE_DROPS_CONFIG_MESSAGE,
+      });
+    }
+  }
+
   // Modal shell footgun: SOAR opens edit.html as a $uibModal, not as a plain
   // page -- a template with no .modal-header/.modal-body/.modal-footer still
   // COMPILES and RENDERS (this is what let an earlier widget's first edit.html
@@ -820,6 +863,8 @@ const api = {
   deriveEditControllerName,
   extractRegisteredControllers,
   extractInjectedDependencies,
+  editCloseDropsConfigLine,
+  EDIT_CLOSE_DROPS_CONFIG_MESSAGE,
   parseRegisteredServices,
   inertStubFinding,
   selectPlaybookTrigger,

@@ -226,6 +226,47 @@ describe("edit-modal-locals-via-injector", () => {
   });
 });
 
+// The platform replaces the saved widget config with what the edit modal closes with, and
+// the config it opens the modal with carries the platform's own keys (wid, ...). A result built
+// from scratch dropped them: the dashboard save matched no widget and the config never saved.
+describe("edit-close-drops-platform-config", () => {
+  const edit = (code) =>
+    `${HEADER}\nangular.module('cybersponse').controller('e', e);\n` +
+    `e.$inject = ['$scope','$uibModalInstance','config'];\n` +
+    `function e($scope, $uibModalInstance, config){\n${code}\n$scope.save = function(){};\n$scope.cancel = function(){};\n}\n`;
+  const flagged = (name, code) => {
+    writeWidget(name, { "edit.controller.js": edit(code) });
+    const r = runLint(name);
+    return { hit: /edit-close-drops-platform-config/.test(r.out), r };
+  };
+
+  test("flags a result built from scratch (the config-never-saves bug), as an error", () => {
+    const { hit, r } = flagged("fresh",
+      "$scope.config = { title: config.title, modules: [] };\n$scope.save = function(){ $uibModalInstance.close(normalize($scope.config)); };");
+    expect(hit).toBe(true);
+    expect(r.code).toBe(1);
+  });
+
+  test("flags angular.extend onto $scope.config, which is not the injected config", () => {
+    expect(flagged("scopeOnly", "angular.extend($scope.config, defaults);\nfunction s(){ $uibModalInstance.close($scope.config); }").hit).toBe(true);
+  });
+
+  test.each([
+    ["in place", "$scope.config = config;\nfunction s(){ $uibModalInstance.close($scope.config); }"],
+    ["copy then extend", "var p = angular.copy(config);\nfunction s(){ $uibModalInstance.close(angular.extend(p, mine)); }"],
+    ["extend the injected config", "angular.extend(config, mine);\nfunction s(){ $uibModalInstance.close(config); }"],
+    ["spread", "function s(){ $uibModalInstance.close({ ...config, modules: m }); }"],
+    ["Object.assign", "function s(){ $uibModalInstance.close(Object.assign({}, config, mine)); }"],
+  ])("accepts a result built from the injected config: %s", (name, code) => {
+    expect(flagged("ok" + name.replace(/\W/g, ""), code).hit).toBe(false);
+  });
+
+  test("a controller that never closes the modal is not checked, and the allow comment opts out", () => {
+    expect(flagged("noClose", "$scope.config = { a: 1 };").hit).toBe(false);
+    expect(flagged("allowed", "// lint-allow: edit-config-keys\nfunction s(){ $uibModalInstance.close({ a: 1 }); }").hit).toBe(false);
+  });
+});
+
 describe("dead-scope-fn", () => {
   // A $scope function defined in the controller that nothing outside the
   // controller references: the shape of respondApproval / historyNoMatches /

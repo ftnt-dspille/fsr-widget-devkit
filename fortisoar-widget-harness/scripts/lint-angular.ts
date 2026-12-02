@@ -329,6 +329,12 @@ function checkEditModalContract(file: string, lines: string[]): void {
         'controller locals). List them in $inject instead. KB 5.2.');
     }
   });
+  // The platform replaces the saved config with what the modal closes with; a result not built
+  // from the injected `config` drops its own keys (wid) and the save matches no widget.
+  const closeLine = HarnessUtils.editCloseDropsConfigLine(src);
+  if (closeLine) {
+    record('error', file, closeLine, 'edit-close-drops-platform-config', HarnessUtils.EDIT_CLOSE_DROPS_CONFIG_MESSAGE);
+  }
   if (!/save\s*=\s*function|\$scope\.save\s*=/.test(src)) {
     record('warning', file, 1, 'edit-save-missing',
       'edit.controller.js does not define a save() handler.');
