@@ -27,6 +27,18 @@ fi
 source "$CONN_REPO/scripts/box.sh"
 # `lease`: take or renew this box's lease (connector box.sh), refused while
 # another agent holds it, so these checks test the code this caller deployed.
+# A stamp whose every repo is a widget repo proves only those widgets: lease per widget, so
+# another agent's connector or other-widget work on the box does not make this wait.
+# widget-push already exports FSR_LEASE_SCOPE; a connector, framework or root stamp keeps the whole box.
+if [[ -z "${FSR_LEASE_SCOPE:-}" && -n "${LIVE_SANITY_STAMP_REPOS:-}" ]]; then
+    _ls=""; _ls_all=1
+    IFS=: read -ra _ls_dirs <<< "$LIVE_SANITY_STAMP_REPOS"
+    for _d in "${_ls_dirs[@]}"; do
+        [[ -n "$_d" ]] || continue
+        if [[ -f "$_d/widget/info.json" ]]; then _ls="${_ls:+$_ls+}$(basename "$_d")"; else _ls_all=0; fi
+    done
+    [[ "$_ls_all" == 1 && -n "$_ls" ]] && export FSR_LEASE_SCOPE="$_ls"
+fi
 resolve_box env,lease || exit 2
 export LIVE_SANITY_LEASE="${BOX_LEASE:-}"
 

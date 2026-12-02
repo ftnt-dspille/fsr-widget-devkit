@@ -35,6 +35,17 @@ connector's `scripts/box.sh --list`; per-box facts live in the auto-memory dir a
   box-side state over ssh, prove it is the box serving the API (make the failing call, see whether the
   log you tail changes).
 
+## The box lease (and when you do NOT wait for it)
+- A push or a live-sanity stamp takes a lease on the experimental box so another agent's checks never
+  run against your code. `make box-leases` shows holders; the owner alone frees one (`FORCE=1`).
+- **A widget-only push is leased per widget** (`<box>~<widget>`): `make widget-push` and a stamp whose
+  every repo is a widget repo set `FSR_LEASE_SCOPE`. Another agent holding the box for a connector,
+  the framework or a different widget does NOT block you. Only a second push of the same widget does.
+  Never wait for or ask about a holder when you are pushing one widget: run it. If it is refused, read
+  the refusal: it names the widget scope, so the holder is pushing that same widget.
+- Connector, framework and root pushes lease the whole box. If another agent holds it, use another
+  experimental alias (`scripts/box.sh --role <alias>`) instead of waiting.
+
 ## What agents may do
 - Put working trees on an experimental box without asking (through `make ship`).
 - Never `make deploy FW=...` (PyPI release), `release-ship`, a tag, or a push of an unpromoted main.

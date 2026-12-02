@@ -325,6 +325,9 @@ ship-verify: deploy-guard harness-build ## CANONICAL ship path: lint→typecheck
 	@WIDGET=$(WIDGET) SKIP_LIVE_SWEEP=$(SKIP_LIVE_SWEEP) BOX=$(RESOLVED_BOX) $(RFM) ship-verify-sweep.sh
 
 widget-push: export VIA_WIDGET_PUSH := 1
+# One widget proves only itself: lease the box per widget, so another agent holding the box for other
+# code (or another widget) never makes this push wait. Only a second push of the SAME widget conflicts.
+widget-push: export FSR_LEASE_SCOPE = $(WIDGET)
 widget-push: harness-build ## FAST dev deploy (~1-2 min): angular lint + unit -> deploy ONE widget to a box. No e2e/introspect/sweep (that is ship-verify, for releases). Box-only, agent-allowed (no CONFIRM_DEPLOY). WIDGET=, BOX=<alias>, BUMP=patch to bump (default: no bump)
 	@if [ -z "$(WIDGET)" ]; then echo "Usage: make widget-push WIDGET=<name> BOX=<alias> [BUMP=patch]"; exit 2; fi
 	$(require_push_box)
