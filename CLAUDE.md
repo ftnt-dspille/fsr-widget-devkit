@@ -100,6 +100,14 @@ version did not change: `bash scripts/bump.sh <connector repo> patch`, then inte
   desyncs the controller name). Rename with the `widget rename` CLI.
 - Commits: author as the user, no AI attribution lines. A global hook rejects en and em dashes;
   the connector is latin-1 on the box, so write hyphens. Never skip git hooks.
+- Every repo's primary branch is `main`, never `master`. Scripts run bash through env
+  (`#!/usr/bin/env bash`, `bash x.sh`: Homebrew bash 5); never `/bin/bash` (macOS 3.2).
+- When a core tool (check, integrate, dev-ship, doctor, hooks) blocks you, fix the tool in its repo
+  with a test; don't work around it with scratchpad worktrees or scripts. A new check goes inside
+  an existing command, never as a new target or flag to remember; prune as much as you add.
+- Content checks (lab IPs and hostnames, secrets, AI attribution) belong at commit (pre-commit,
+  commit-msg), with pre-push only as a backstop. GitLab-only repos skip the lab-IP scan; keys and
+  attribution stay blocked everywhere.
 - Never hand-start a server, never run `pnpm exec playwright` or `pnpm jest` directly (refused
   under Claude Code; go through make). Specs build URLs from `baseURL`, never a literal port.
   Headed targets only when the user is at the machine.
