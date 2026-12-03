@@ -293,10 +293,19 @@ while IFS= read -r line; do
   esac
 done < <(g worktree list --porcelain)
 
-if [ -n "$main_wt" ]; then
-  git -C "$main_wt" merge --ff-only -q "$target" \
-    || die "could not move $MAIN in $main_wt (uncommitted changes there overlap the merge). Nothing changed."
-else
+if [ -n "$main_wt" ] && ! git -C "$main_wt" merge --ff-only -q "$target" 2>/dev/null; then
+  # Someone's uncommitted edits in the checkout that has main overlap the merge.
+  # Never touch their working copy: push the verified commit to the remote main
+  # directly and leave the local main where it is (it fast-forwards on their pull).
+  rm -f "$allow"
+  up="$(g rev-parse --abbrev-ref "$MAIN@{upstream}" 2>/dev/null || true)"
+  [ -n "$up" ] || die "could not move $MAIN in $main_wt (uncommitted changes overlap) and $MAIN has no upstream to push to. Nothing changed."
+  echo "promote: $main_wt has uncommitted changes that overlap the merge; local $MAIN left at ${old:0:9}, pushing $target to $up directly"
+  push_commit "${up%%/*}" "$target" "refs/heads/${up#*/}" \
+    || die "the push of $target to $up was refused; nothing changed locally."
+  echo "promote: $name: $BRANCH ($head) is on $up as $kind -> $target (local $MAIN in $main_wt still at ${old:0:9}; pull when your edits are committed)"
+  exit 0
+elif [ -z "$main_wt" ]; then
   g update-ref -m "promote: $BRANCH" "refs/heads/$MAIN" "$target" "$old"
 fi
 MOVED=1
