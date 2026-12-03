@@ -8,8 +8,9 @@
 #     one suite per call (tooling/tests or fsr_playbooks/tests: the framework refuses a process that mixes them)
 #
 # Why: the suite spawns git/bash/make in bulk and process starts stall on the Mac host: ~290-520s
-# there, 110-150s here, same tests, same markers, same verdict. Exit 75 = no container engine (the
-# caller falls back to the host); otherwise pytest's rc. Coverage equals CI's: the widget checkouts
+# there, 110-150s here, same tests, same markers, same verdict. Exit 75 = the container cannot run: no engine, or
+# the image cannot be built (registry, DNS, network: infrastructure, not a verdict); the caller falls back to the
+# host. Otherwise pytest's rc. Coverage equals CI's: the widget checkouts
 # are not in the container, so the parity checks that need them skip, as they do in CI.
 #
 # Mechanics mirror scripts/test_docker.sh: the working tree streams in as tar (tracked and
@@ -40,13 +41,18 @@ if ! engine_up; then
 fi
 
 # The image: Python, git (the suites spawn it), uv. Built from stdin, so no file to keep in sync.
-docker build -q --platform "$PLATFORM" -t "$IMAGE" - >/dev/null <<'DOCKERFILE'
+build_image() { docker build -q --platform "$PLATFORM" -t "$IMAGE" - >/dev/null; }
+if ! build_image <<'DOCKERFILE'
 FROM python:3.12-bookworm
 RUN apt-get update -qq && apt-get install -y -qq git make jq rsync >/dev/null \
  && pip install -q uv \
  && git config --system user.email t@example.com && git config --system user.name t \
  && git config --system --add safe.directory '*'
 DOCKERFILE
+then
+  echo "devloop_docker_py: INFRASTRUCTURE: the container image could not be built or pulled (registry, DNS or network); this says nothing about the tests. Exiting 75 so the caller falls back to the host." >&2
+  exit 75
+fi
 
 # The environment, as CI builds it, keyed by what it is built from.
 if [[ "$suite" == connector ]]; then
