@@ -75,7 +75,7 @@ beforeEach(() => {
   T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "door-")));
   fs.writeFileSync(path.join(T, "gitconfig"), "[user]\n\tname = t\n\temail = t@example.com\n");
   ENV = { ...process.env, FULL: "", GIT_CONFIG_GLOBAL: path.join(T, "gitconfig"), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: "/dev/null" };
-  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "CLAUDECODE", "AGENT_TREE", "DOOR_REPO", "BOX", "DRY_RUN", "FSR_LEASE_HOLDER"]) delete ENV[k];
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "CLAUDECODE", "AGENT_TREE", "DOOR_REPO", "BOX", "DRY_RUN", "FSR_LEASE_HOLDER", "DOOR_DOCKER"]) delete ENV[k];
   LOG = path.join(T, "make.log");
   const make = path.join(T, "fakemake");
   fs.writeFileSync(make, `#!/usr/bin/env bash
