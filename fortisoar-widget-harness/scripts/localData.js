@@ -18,17 +18,21 @@ function mainCheckout(dir) {
   } catch (_) { return null; }
 }
 
-function hasEntries(d) {
-  try { return fs.readdirSync(d).some((n) => !n.startsWith(".")); } catch (_) { return false; }
+function countEntries(d) {
+  try { return fs.readdirSync(d).filter((n) => !n.startsWith(".")).length; } catch (_) { return 0; }
 }
+function hasEntries(d) { return countEntries(d) > 0; }
 
 // rel is relative to the harness dir, e.g. "tests/live/captures".
 function localDataDir(rel, harness = HARNESS) {
   const own = path.join(harness, rel);
-  if (hasEntries(own)) return own;
   const top = mainCheckout(harness);
   if (!top) return own;
   const inMain = path.join(top, path.relative(topOf(harness), harness), rel);
+  // A live run inside a worktree can write a single capture there; that stray file must not hide the
+  // main checkout's whole set (the audits then report every declared divergence as stale). Own data
+  // wins only when it is at least as full as main's.
+  if (hasEntries(own) && countEntries(own) >= countEntries(inMain)) return own;
   return hasEntries(inMain) ? inMain : own;
 }
 
