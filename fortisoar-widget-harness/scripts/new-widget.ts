@@ -318,7 +318,11 @@ function buildEditController(spec: WidgetSpec): string {
   const digits = versionDigits(VERSION);
   const ctrl = `edit${toPascal(spec.name)}${digits}DevCtrl`;
   const copyright = COPYRIGHT.replace("PUBLISHER", spec.publisher);
-  let init = `    $scope.config = $scope.config || {};
+  let init = `    // The platform opens this modal with a COPY of the saved config (its own keys, such as
+    // wid, included) and REPLACES the saved config with what save() closes with. Start from
+    // the injected config and close with it: a result built from scratch drops wid and the
+    // save silently matches nothing.
+    $scope.config = angular.extend({}, config);
     if ($scope.config.title === undefined) $scope.config.title = "Hello";`;
   if (spec.triggersPlaybook) {
     init += `
@@ -339,9 +343,9 @@ function buildEditController(spec: WidgetSpec): string {
     .module("cybersponse")
     .controller("${ctrl}", ${ctrl});
 
-  ${ctrl}.$inject = ["$scope", "$uibModalInstance"];
+  ${ctrl}.$inject = ["$scope", "$uibModalInstance", "config"];
 
-  function ${ctrl}($scope, $uibModalInstance) {
+  function ${ctrl}($scope, $uibModalInstance, config) {
     // \`$scope.config\` is bound to the widget config the view will receive.
 ${init}
 
