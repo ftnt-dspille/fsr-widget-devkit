@@ -87,6 +87,24 @@ describe("make promote", () => {
     expect(remoteMain()).toBe(sha("feat/x"));
   });
 
+  test("overlapping uncommitted edits in the main checkout: pushes the commit to the remote main and leaves the edits and local main alone", () => {
+    const remote = path.join(path.dirname(S.repo), "remote.git");
+    require("child_process").execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    git(["remote", "add", "up", remote]);
+    git(["push", "-q", "up", "main"]);
+    git(["branch", "--set-upstream-to=up/main", "main"]);
+    const remoteMain = () => require("child_process").execFileSync("git", ["-C", remote, "rev-parse", "main"]).toString().trim();
+    const localBefore = sha("main");
+    fs.writeFileSync(path.join(S.repo, "b.txt"), "someone's uncommitted edit\n"); // the file feat/x adds
+    stamp(sha("feat/x"), {});
+    const r = promote({ CLAUDECODE: "1" });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/uncommitted changes that overlap the merge/);
+    expect(remoteMain()).toBe(sha("feat/x"));
+    expect(sha("main")).toBe(localBefore);
+    expect(fs.readFileSync(path.join(S.repo, "b.txt"), "utf8")).toBe("someone's uncommitted edit\n");
+  });
+
   test("no upstream: promotes locally and says it did not push", () => {
     stamp(sha("feat/x"), {});
     const r = promote({ CLAUDECODE: "1" });
