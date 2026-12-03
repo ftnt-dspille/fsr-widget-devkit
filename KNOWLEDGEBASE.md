@@ -1632,9 +1632,11 @@ version.** Consequences:
   bridge (`operations._ensure_probes_bridge` → `fsr_soc_triage._live_crudhub`)
   lived only in the new on-disk code; the cached workers predated it. On-disk
   `lc.available()` was `True` the whole time -- the workers just never reloaded.
-- **Always ship via a version-bumped publish.** For the agentic connector that
-  is `make ship` in the connector repo (bump → build → install → `verify_workers`
-  gate that asserts every pid reports the new version). Never hand-copy files or
+- **Always put code on the box through the dev loop.** For the agentic connector
+  that is `make integrate` then `make dev-ship BOX=<alias>` (deploy the integration
+  heads, one recycle, `verify_workers` gate that asserts every pid reports the new
+  version, live sanity once). A new operation in `info.json` makes dev-ship escalate
+  to a bumped install by itself. Never hand-copy files or
   do a same-version reinstall and expect the change to be live.
 - Diagnose in the *worker context* (cwd `/opt/cyops-integrations/integrations`,
   `DJANGO_SETTINGS_MODULE=integrations.settings`, the `integrations_env`
@@ -1643,8 +1645,9 @@ version.** Consequences:
   bridge-check` runs this correctly over SSH.
 
 The standardized command set for connector/widget shipping + box diagnosis is
-the connector-repo Makefile (`make ship` / `ship-widget` / `verify` /
-`bridge-check` / `matrix`). Use it -- do not hand-run `deploy.sh`, `ssh`, or
+`make check` / `make integrate` / `make dev-ship BOX=<alias>` (root and connector
+Makefiles) plus the connector-repo diagnostics (`verify` / `bridge-check` /
+`matrix`). Use it -- do not hand-run `deploy.sh`, `ssh`, or
 ad-hoc `pyfsr`.
 
 ---
@@ -1848,7 +1851,7 @@ Re-importing a pack whose widgets already exist on the box re-points the importe
 references on its own, but the version numbering depends on what the box already carries: a pack
 version the box lacks lands as a NEW patch version (pack 1.0.0 onto a box with 1.0.1 landed as
 1.0.2), while a re-import whose pack version is already on the box (deployed separately by
-widget-push) overwrote the box's LATEST version content in place, keeping its number (the box's
+a dev-ship or a widget push) overwrote the box's LATEST version content in place, keeping its number (the box's
 1.0.2 got the pack's 1.0.1 content). Two consequences: never hand-patch dashboard references after a
 re-import, and never assume a version number maps to the newest code - verify BOTH with
 `pyfsr widget export-dashboard <uuid> <dir> --no-nested` (the versions the dashboard actually
@@ -3221,7 +3224,7 @@ Traps that cost real time. Record new ones here, in the same change.
   but not that attribute: a second dead scope appears, text `{{ }}` renders literally, ng-if anchors stay as
   comments. Let `csWidgetContent` wire the controller by name; the harness wraps the view in its own node.
 - Controller names derive from `info.json` version (`<name><numver>Ctrl`). Bump and rename only through the
-  tooling (`make widget-push BUMP=patch`, `widget rename`) or lint blocks boot.
+  tooling (the widget CLI `widget bump` / `widget rename`) or lint blocks boot.
 - A controller that throws during construction is swallowed by `$exceptionHandler` and leaves a blank host.
   The harness now shows a red panel and `window.__HARNESS_RENDER_ERROR`; check it before suspecting CSS.
 - `csGrid` paints `pagedCollection.list`/`keyPairs`, NOT `data['hydra:member']`; an empty `list` gives headers

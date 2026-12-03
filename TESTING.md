@@ -120,8 +120,8 @@ prints its shuffle seed (replay with `SEED=<n>`).
 ## Live sanity (every dev push)
 
 A ~40-90s live pass that runs at the end of every push path: `make dev-ship`
-here, and the connector repo's `make deploy` / `make dev-push` /
-`make ship-dev` (its `scripts/live_sanity_hook.sh`). To re-check a box without
+here (and `make batch-ship`, which runs it), and the connector repo's `make deploy`
+(release path) / `make ship-dev` (its `scripts/live_sanity_hook.sh`). To re-check a box without
 pushing: `make doctor BOX=<name> SANITY=1` (there is no separate target).
 `SKIP_LIVE_SANITY=1` opts out and prints a loud "live sanity NOT run" line.
 

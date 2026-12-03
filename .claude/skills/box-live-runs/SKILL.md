@@ -1,6 +1,6 @@
 ---
 name: box-live-runs
-description: Use before putting code on a FortiSOAR lab box, running a live sweep/matrix/A-B, choosing which box or LLM model to use, or briefing a subagent that will touch a box. Covers box roles, what the two front doors do on a box, paid-vs-free model rules and recurring live-run traps.
+description: Use before putting code on a FortiSOAR lab box, running a live sweep/matrix/A-B, choosing which box or LLM model to use, or briefing a subagent that will touch a box. Covers box roles, what the dev-loop commands do on a box, paid-vs-free model rules and recurring live-run traps.
 ---
 
 # Box and live runs
@@ -13,7 +13,7 @@ connector's `scripts/box.sh --list`; per-box facts live in the auto-memory dir a
 - `make check` (box-free), `make integrate`, then `make dev-ship BOX=<alias>`. dev-ship deploys the
   `integration` heads (never your branch or working tree), runs the live sanity pass once and stamps the
   heads. `make batch-ship BOX=<alias>` then requires that proof plus green CI and promotes integration to
-  main. You do not run `dev-push`, `ship-dev` or `doctor SANITY=1` yourself. A skipped sanity is NOT a pass.
+  main. The internals behind them (`dev_push.sh`, `promote`, `doctor SANITY=1`) are not typed by hand. A skipped sanity is NOT a pass.
 - Before any box run, look box-free: `make local-chat BUNDLE=<name>` (run it when the agent loop
   diffs). It does not prove the install; the box run does.
 - Verify the write, not the card: read the record back from the box after an approved action.
