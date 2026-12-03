@@ -14,10 +14,10 @@ const SPAWN_TIMEOUT_MS = Number(process.env.MAKE_SPAWN_TIMEOUT_MS) || 60000;
 
 const REPO = path.resolve(__dirname, "..", "..");
 // The GitHub/PyPI release path -- the user's to run. Box-only dev deploys
-// (widget-push, loop) are agent-allowed and are asserted separately below.
+// (dev-ship, batch-ship) are agent-allowed and are asserted separately below.
 const PROTECTED = ["release", "ship-verify"];
 // Box deploys that publish nothing: the agent's (owner: only publishing a release is off limits).
-const AGENT_DEPLOYS = ["push"];
+const AGENT_DEPLOYS = ["dev-ship", "batch-ship"];
 // Every target that drives a jest or Playwright run. Keep in step with the
 // "Effect-level guards" block at the top of the Makefile.
 const RUNNERS = [
@@ -51,7 +51,7 @@ describe.each(PROTECTED)("make %s", (target) => {
 
 describe.each(AGENT_DEPLOYS)("make %s (a box deploy)", (target) => {
   test("does not run deploy-guard under CLAUDECODE", () => {
-    const r = make(["-n", target, "WIDGET=x"], { CLAUDECODE: "1" });
+    const r = make(["-n", target, "BOX=x"], { CLAUDECODE: "1" });
     expect(r.code).toBe(0);
     expect(r.out.split("\n").some((l) => GUARD_LINE.test(l))).toBe(false);
   });
@@ -83,27 +83,6 @@ describe("runner marks and unguarded targets", () => {
     expect(line).toBeDefined();
     const marked = line.split(":")[0].trim().split(/\s+/);
     for (const t of RUNNERS) expect(marked).toContain(t);
-  });
-
-  test("loop is marked VIA_LOOP (for its ship.sh widget step) and is not deploy-guarded", () => {
-    const mk = fs.readFileSync(path.join(REPO, "Makefile"), "utf8");
-    expect(mk).toMatch(/^loop: export VIA_LOOP := 1$/m);
-    const rule = mk.split("\n").find((l) => /^loop:/.test(l));
-    expect(rule).not.toMatch(/deploy-guard/);
-  });
-
-  test("widget-push is box-only, agent-allowed: marked VIA_WIDGET_PUSH, not deploy-guarded, runs under CLAUDECODE", () => {
-    const mk = fs.readFileSync(path.join(REPO, "Makefile"), "utf8");
-    expect(mk).toMatch(/^widget-push: export VIA_WIDGET_PUSH := 1$/m);
-    // The recipe rule (the line with a prerequisite other than the export) must
-    // not depend on deploy-guard.
-    const rule = mk.split("\n").find(
-      (l) => /^widget-push:/.test(l) && !/export VIA_WIDGET_PUSH/.test(l));
-    expect(rule).toBeDefined();
-    expect(rule).not.toMatch(/deploy-guard/);
-    // And a plan under CLAUDECODE is not refused (no CONFIRM_DEPLOY needed).
-    const r = make(["-n", "widget-push", "WIDGET=x", "BOX=x"], { CLAUDECODE: "1" });
-    expect(r.out).not.toMatch(GUARD_MSG);
   });
 
   test("ship.sh accepts the box-only markers and refuses a bare agent push", () => {
