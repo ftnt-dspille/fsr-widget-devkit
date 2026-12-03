@@ -30,6 +30,12 @@ test("a worktree with its own data keeps it", () => {
   fs.mkdirSync(path.join(wt, "h", "data")); fs.writeFileSync(path.join(wt, "h", "data", "mine.json"), "{}");
   expect(localDataDir("data", path.join(wt, "h"))).toBe(path.join(wt, "h", "data"));
 });
+test("a worktree's stray partial data does not shadow the fuller main set", () => {
+  // A live run in a worktree writes one capture there; that must not hide the main checkout's whole set.
+  fs.writeFileSync(path.join(main, "h", "data", "d.json"), "{}");
+  fs.mkdirSync(path.join(wt, "h", "data")); fs.writeFileSync(path.join(wt, "h", "data", "stray.json"), "{}");
+  expect(localDataDir("data", path.join(wt, "h"))).toBe(path.join(main, "h", "data"));
+});
 test("the main checkout reads its own", () => {
   expect(localDataDir("data", path.join(main, "h"))).toBe(path.join(main, "h", "data"));
 });
