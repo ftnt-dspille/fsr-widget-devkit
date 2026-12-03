@@ -16,6 +16,9 @@
 #                                      and what changed between them is version-only: the version files, and every changed line
 #                                      names the old or new version (the connector or widget bump of make stable BUMP=patch)
 #
+# Exit 75 from the container runner (no engine, or an image that cannot be built or pulled) is infrastructure, never red:
+# the same suites run on the host, with FSR_ALL_WIDGETS and FSR_WIDGET_HARNESS set to the release trees, or the run is NOT RUN.
+#
 # Test hooks: RC_SRC_ROOT RC_SRC_FW RC_SRC_CONN RC_SRC_AA RC_SRC_MON (use these trees, do not build any),
 # RC_PY_DOCKER (container runner), RC_PY (python for the framework suites), RC_DOOR (the door script), RC_CI_WAIT / RC_CI_POLL.
 set -uo pipefail
@@ -80,9 +83,16 @@ run() {
     local pd="${RC_PY_DOCKER:-$ROOT/scripts/devloop_docker_py.sh}"
     DEVLOOP_FRAMEWORK_DIR="$fw" bash "$pd" connector "$conn"; rc=$?
     if (( rc == 75 )); then
-        echo "release-check: no container engine; running the connector suite on the host" >&2
+        echo "release-check: INFRASTRUCTURE: the container cannot run here (no engine, or its image could not be built or pulled: registry, DNS, network). That is not a test result. Running the same full connector suite on the host instead." >&2
+        # The host sees the release trees, so the widget parity checks (chips, triage module, verdict vocabulary) compare for real;
+        # the container does not hold them and skips those. Without the trees this run would be a weaker suite: NOT RUN, no record.
+        local pdir="$root/fortisoar-widget-harness"
+        if [[ ! -d "$pdir" || ! -d "$aa" || ! -d "$mon" ]]; then
+            echo "release-check: NOT RUN: the host fallback cannot compare the widget parity checks (need $pdir, $aa and $mon); nothing recorded" >&2
+            return 1
+        fi
         py="${RC_PY:-$(bash "$conn/scripts/dev_env.sh" python)}" || { echo "release-check: no dev python for the connector" >&2; return 1; }
-        ( cd "$conn" && FSRPB_DEV=1 FSRPB_FRAMEWORK_DIR="$fw" PYTHONPATH="$fw:$fw/tooling" "$py" -m pytest -q --no-header -n auto -p no:randomly ); rc=$?
+        ( cd "$conn" && FSR_ALL_WIDGETS="$root" FSR_WIDGET_HARNESS="$pdir" FSRPB_DEV=1 FSRPB_FRAMEWORK_DIR="$fw" PYTHONPATH="$fw:$fw/tooling" "$py" -m pytest -q --no-header -n auto -p no:randomly ); rc=$?
     fi
     (( rc == 0 )) || { echo "release-check: FAILED: the full connector suite is red on the mains" >&2; return 1; }
     echo ">> release-check 2/3: the framework suites"

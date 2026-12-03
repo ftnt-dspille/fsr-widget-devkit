@@ -84,6 +84,46 @@ describe("release-check run", () => {
   });
 });
 
+describe("release-check: infrastructure failures are not red (Q13)", () => {
+  // the container runner exits 75 for "no engine" and for "the image could not be built" (registry, DNS): never rc 1
+  test("a container that cannot run (75) falls back to the host for the connector suite, with the parity env pointing at the release trees", () => {
+    fs.mkdirSync(path.join(trees.root, "fortisoar-widget-harness"), { recursive: true });
+    for (const w of ["agenticAssistant", "agenticAssistantMonitor"]) fs.mkdirSync(path.join(trees.root, "widgets-src", w), { recursive: true });
+    fs.writeFileSync(path.join(T, "fakepy"), '#!/usr/bin/env bash\necho "python $* | cwd=$PWD | AW=$FSR_ALL_WIDGETS | WH=$FSR_WIDGET_HARNESS" >> "$CALLS"\nexit "${PY_RC:-0}"\n', { mode: 0o755 });
+    const r = run(["run"], { PYD_RC: "75" });
+    expect(r.code).toBe(0);
+    const py = log().find((x) => /^python -m pytest/.test(x) && x.includes(`cwd=${trees.conn}`));
+    expect(py).toContain(`AW=${trees.root}`);
+    expect(py).toContain(`WH=${path.join(trees.root, "fortisoar-widget-harness")}`);
+    expect(fs.readdirSync(REC).length).toBe(1);
+  });
+  test("the host fallback fails loudly (NOT RUN) and records nothing when the parity trees are missing", () => {
+    const r = run(["run"], { PYD_RC: "75" });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/NOT RUN/);
+    expect(r.out).not.toMatch(/suite is red/);
+    expect(log().some((x) => /^python -m pytest/.test(x))).toBe(false);
+    expect(fs.existsSync(REC)).toBe(false);
+  });
+  test("a red host fallback is still red and records nothing", () => {
+    fs.mkdirSync(path.join(trees.root, "fortisoar-widget-harness"), { recursive: true });
+    for (const w of ["agenticAssistant", "agenticAssistantMonitor"]) fs.mkdirSync(path.join(trees.root, "widgets-src", w), { recursive: true });
+    const r = run(["run"], { PYD_RC: "75", PY_RC: "1" });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/suite is red/);
+    expect(fs.existsSync(REC)).toBe(false);
+  });
+  test("devloop_docker_py.sh: an image build that fails (pull, DNS) exits 75 as infrastructure, not the build's rc", () => {
+    const bin = path.join(T, "fakebin"); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "docker"), '#!/usr/bin/env bash\n[ "$1" = info ] && exit 0\n[ "$1" = build ] && { cat >/dev/null; echo "dial tcp: lookup registry-1.docker.io: i/o timeout" >&2; exit 1; }\nexit 99\n', { mode: 0o755 });
+    const repo = path.join(T, "pyrepo"); fs.mkdirSync(repo);
+    const r = spawnSync("bash", [path.join(__dirname, "..", "..", "scripts", "devloop_docker_py.sh"), "framework", repo], {
+      encoding: "utf8", timeout: 60000, env: { ...ENV, PATH: `${bin}:${process.env.PATH}` } });
+    expect(r.status).toBe(75);
+    expect(`${r.stdout}${r.stderr}`).toMatch(/INFRASTRUCTURE/);
+  });
+});
+
 describe("release-check verify (what make stable asks)", () => {
   test("refuses heads nobody checked, and refuses once any main moved", () => {
     expect(run(["verify", ...heads()]).code).toBe(1);
