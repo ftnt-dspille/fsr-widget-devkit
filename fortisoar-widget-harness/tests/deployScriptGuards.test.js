@@ -53,16 +53,15 @@ describe.each(AGENT_ALLOWED)("%s is not refused under CLAUDECODE (a box deploy, 
   });
 });
 
-describe("make loop's widget step is not refused", () => {
-  // The root `make loop` exports VIA_LOOP=1 and the connector's loop.sh then calls
-  // ship.sh. The bogus flag stops the script before any push, so this proves only
-  // that the guard let the dev-loop call through.
-  test("ship.sh under CLAUDECODE with VIA_LOOP=1 gets past the guard", () => {
+describe("the retired make loop marker no longer opens the deploy guard", () => {
+  // `make loop` (and its VIA_LOOP marker) was removed; only make widget-push and make dev-ship
+  // (VIA_WIDGET_PUSH) are box-only callers. A stray VIA_LOOP=1 must not skip the guard.
+  test("ship.sh under CLAUDECODE with only VIA_LOOP=1 is refused", () => {
     const r = run("bash", [path.join(HARNESS, "scripts/ship.sh"), "--bogus-flag"], {
       env: { CLAUDECODE: "1", VIA_LOOP: "1" },
     });
-    expect(r.out).not.toMatch(GUARD_MSG);
-    expect(r.out).toMatch(/unknown flag/);
+    expect(r.out).toMatch(GUARD_MSG);
+    expect(r.code).toBe(2);
   });
 });
 
@@ -78,17 +77,16 @@ describe("make widget-push's box-only push is not refused", () => {
     expect(r.out).toMatch(/unknown flag/);
   });
 
-  test.each([["VIA_WIDGET_PUSH"], ["VIA_LOOP"]])(
-    "widget.js push under CLAUDECODE with %s=1 gets past requireHuman", (marker) => {
-      const r = run("node", [path.join(HARNESS, "scripts/widget.js"), "push", "noSuchWidget"], {
-        env: { CLAUDECODE: "1", [marker]: "1" },
-      });
-      expect(r.out).not.toMatch(GUARD_MSG);
+  test("widget.js push under CLAUDECODE with VIA_WIDGET_PUSH=1 gets past requireHuman", () => {
+    const r = run("node", [path.join(HARNESS, "scripts/widget.js"), "push", "noSuchWidget"], {
+      env: { CLAUDECODE: "1", VIA_WIDGET_PUSH: "1" },
     });
+    expect(r.out).not.toMatch(GUARD_MSG);
+  });
 
   test("widget.js ship is NOT exempted by the box-only markers (release path)", () => {
     const r = run("node", [path.join(HARNESS, "scripts/widget.js"), "ship", "noSuchWidget"], {
-      env: { CLAUDECODE: "1", VIA_WIDGET_PUSH: "1", VIA_LOOP: "1" },
+      env: { CLAUDECODE: "1", VIA_WIDGET_PUSH: "1" },
     });
     expect(r.code).toBe(2);
     expect(r.out).toMatch(GUARD_MSG);

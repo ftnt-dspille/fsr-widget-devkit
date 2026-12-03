@@ -6,7 +6,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawnSync, execFileSync } = require("child_process");
+const { spawnSync, spawn, execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 let T, GITENV, SHARED, n = 0;
@@ -147,14 +147,35 @@ describe("a working-tree deploy contains what the box already runs", () => {
 describe("the shared deploy lock", () => {
   test("a held lock is waited for, then refused naming the holder; a dead holder's lock is taken over; a holder's own children pass", () => {
     const a = agent("a");
-    fs.mkdirSync(path.join(T, "ds", "box1.lock"), { recursive: true });
-    fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), `${process.pid}\n`);
-    fs.writeFileSync(path.join(T, "ds", "box1.lock", "since"), "12:00:00\n"); fs.writeFileSync(path.join(T, "ds", "box1.lock", "by"), "dev-ship\n");
-    const held = deploy(a, { extra: { BR_LOCK_WAIT: "2" } });
-    expect(held.code).toBe(4); expect(held.out).toMatch(new RegExp(`holds the lock \\(pid ${process.pid}, dev-ship, since 12:00:00\\)`));
-    expect(deploy(a, { extra: { BR_LOCK_HELD_BOX: "box1" } }).code).toBe(0);   // dev-ship passes the lock down to its children
+    // The holder is a live process that is NOT an ancestor of the deploy (an ancestor holder is a parent: see below).
+    const holder = spawn("sleep", ["120"], { stdio: "ignore", detached: true }); holder.unref();
+    try {
+      fs.mkdirSync(path.join(T, "ds", "box1.lock"), { recursive: true });
+      fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), `${holder.pid}\n`);
+      fs.writeFileSync(path.join(T, "ds", "box1.lock", "since"), "12:00:00\n"); fs.writeFileSync(path.join(T, "ds", "box1.lock", "by"), "dev-ship\n");
+      const held = deploy(a, { extra: { BR_LOCK_WAIT: "2" } });
+      expect(held.code).toBe(4); expect(held.out).toMatch(new RegExp(`holds the lock \\(pid ${holder.pid}, dev-ship, since 12:00:00\\)`));
+      expect(deploy(a, { extra: { BR_LOCK_HELD_BOX: "box1" } }).code).toBe(0);   // dev-ship passes the lock down to its children
+    } finally { try { process.kill(holder.pid); } catch (e) { /* gone */ } }
     fs.rmSync(path.join(T, "ds", "box1.lock"), { recursive: true, force: true }); fs.mkdirSync(path.join(T, "ds", "box1.lock"));
     fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), "999999\n");
     expect(deploy(a).code).toBe(0);
+  });
+
+  test("an old dev-ship (pid file only, nothing exported) that holds the lock does not deadlock its own child: the child sees its parent holds it, passes, and leaves the lock for the parent", () => {
+    // The parent is a bash that mkdirs the lock and writes ITS pid, like dev-ship before BR_LOCK_HELD_BOX existed,
+    // then runs the child deploy step (a grandchild bash, as dev-ship -> dev_push.sh is).
+    const lock = path.join(T, "ds", "box1.lock");
+    const script = `set -u
+mkdir -p "${T}/ds"; mkdir "${lock}"; echo $$ > "${lock}/pid"; date +%H:%M:%S > "${lock}/since"
+bash -c 'source "${ROOT}/scripts/box_record.sh"; br_init box1 || exit 3; br_lock_take 3 || exit 4; echo CHILD_PASSED; br_cleanup'; echo "child rc=$?"
+[ -d "${lock}" ] && echo LOCK_STILL_HELD_BY_PARENT
+rm -rf "${lock}"`;
+    const env = { PATH: process.env.PATH, HOME: T, TMPDIR: T, ...GITENV, FSR_DEV_SHIP_DIR: path.join(T, "ds") };
+    const t0 = Date.now();
+    const r = spawnSync("bash", ["-c", script], { env, encoding: "utf8", timeout: 30000 });
+    const out = `${r.stdout || ""}${r.stderr || ""}`;
+    expect(out).toMatch(/CHILD_PASSED/); expect(out).toMatch(/child rc=0/); expect(out).toMatch(/LOCK_STILL_HELD_BY_PARENT/);
+    expect(Date.now() - t0).toBeLessThan(2500);   // never waited on its own parent
   });
 });

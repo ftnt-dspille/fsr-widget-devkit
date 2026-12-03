@@ -29,6 +29,12 @@ fsr_src/templates.min.*.js
 fsr_src/system_fixtures.json
 fsr_src/system_settings.json
 fsr_src/*-extracted/
+# Agent trees LINK these to the shared checkout (agent_tree.sh create), and a trailing-slash rule matches only
+# directories: without these a `git add -A` in a tree commits the links, and merged into the shared checkout they
+# become self-referencing loops that replace the real directories (fsrSrcSymlinks.test.js guards it).
+fsr_src/*-extracted
+fsr_src/app_min
+fsr_src/widgets
 
 # Widget repos are cloned/managed separately (via widgets.manifest), not tracked.
 widgets-src/*/

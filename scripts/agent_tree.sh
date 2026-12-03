@@ -335,7 +335,12 @@ cmd_remove() {
     rm -f "$tree/connector/.fsr_src" "$tree/root/fortisoar-widget-harness/widgets-src" \
           "$tree/root/fortisoar-widget-harness/node_modules" "$tree/root/fortisoar-widget-harness/.venv-localdev" \
           "$tree/root/fortisoar-widget-harness/.env" "$tree/root/fortisoar-widget-harness/.harness-active-env"
-    find "$tree/root/fsr_src" -maxdepth 1 -type l -lname "$ROOT_SRC/*" -delete 2>/dev/null || true
+    # Only the links create made (untracked). A symlink the repo TRACKS (mode 120000) is the repo's own file: deleting it
+    # would show as a local change and make `worktree remove` refuse every tree; it goes with the worktree.
+    local l
+    while IFS= read -r l; do
+        git -C "$tree/root" ls-files --error-unmatch -- "fsr_src/$(basename "$l")" >/dev/null 2>&1 || rm -f "$l"
+    done < <(find "$tree/root/fsr_src" -maxdepth 1 -type l -lname "$ROOT_SRC/*" 2>/dev/null)
     # Widgets first: they sit inside root's worktree.
     for r in "${WIDGETS[@]}" connector framework root; do
         src="$(src_of "$r")"; dest="$(dest_of "$tree" "$r")"

@@ -253,6 +253,7 @@ describe("make check and bump.sh", () => {
     fs.mkdirSync(repo, { recursive: true }); git(repo, "init", "-q", "-b", "main"); git(repo, "remote", "add", "origin", rem);
     put(repo, "fortisoar-widget-harness/package.json", "{}\n");
     put(repo, "fortisoar-widget-harness/tests/foo.test.js", "// covers foo.sh\n"); put(repo, "scripts/foo.sh", "echo 1\n"); put(repo, "scripts/orphan.sh", "echo 1\n");
+    put(repo, "fortisoar-widget-harness/tests/live/bar.live.test.js", "// reads docs/BAR_PLAN.md\n"); put(repo, "fortisoar-widget-harness/docs/BAR_PLAN.md", "plan 1\n");
     git(repo, "add", "-A"); git(repo, "commit", "-qm", "base2"); git(repo, "push", "-q", "-u", "origin", "main");
     git(repo, "checkout", "-q", "-b", "feat/c");
     fs.writeFileSync(path.join(T, "bin", "fakemake"), `#!/bin/sh\necho "make $*" >> "$CALLS"\nexit \${FAKE_RC:-0}\n`, { mode: 0o755 });
@@ -271,6 +272,18 @@ describe("make check and bump.sh", () => {
     put(repo, "scripts/foo.sh", "echo 3\n");
     const f = check({ FAKE_RC: "1" });
     expect(f.code).toBe(1); expect(f.out).toMatch(/check: FAILED:\n\s+- .*jest: foo\.test\.js/);
+  });
+  test("a diff that maps only to a live-only test (tests/live, the container jest ignores it) is NOT RUN (live), never FAILED, and no jest is started for it", () => {
+    put(repo, "fortisoar-widget-harness/docs/BAR_PLAN.md", "plan 2\n");
+    const r = check({ FAKE_RC: "1" });   // a jest start would fail loudly
+    expect(calls()).toEqual([]);
+    expect(r.code).toBe(0); expect(r.out).not.toMatch(/FAILED/);
+    expect(r.out).toMatch(/NOT RUN: .*live-only.*bar\.live\.test\.js/); expect(r.out).not.toMatch(/check: green/);
+    // a mixed diff still runs the runnable file and lists the live one as not run
+    put(repo, "scripts/foo.sh", "echo 2\n");
+    const m = check();
+    expect(calls()).toEqual([expect.stringMatching(/test-docker TESTS=foo\.test\.js$/)]);
+    expect(m.code).toBe(0); expect(m.out).toMatch(/NOT RUN: .*bar\.live\.test\.js/); expect(m.out).not.toMatch(/check: green/);
   });
   test("bump.sh makes one version-only commit: info.json version and a release-notes entry", () => {
     const c = path.join(T, "bumpconn"); fs.rmSync(c, { recursive: true, force: true }); fs.mkdirSync(c, { recursive: true });

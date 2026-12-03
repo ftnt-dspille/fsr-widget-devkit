@@ -54,16 +54,16 @@ select_by_import() {  # select_by_import <dir> <suite dirs...>; stdin: changed f
     done
     printf '%s\n' "${!sel[@]}" | sort
 }
-select_root_tests() {  # stdin: changed files -> jest test file basenames the diff touches or names
+select_root_tests() {  # stdin: changed files -> jest test files the diff touches or names, as paths under the repo (callers split live ones off)
     local d="$1" f n t; declare -A sel=(); local tests=()
     mapfile -t tests < <(cd "$d" && git ls-files 'fortisoar-widget-harness/tests/*.test.js' 'fortisoar-widget-harness/tests/*.test.ts')
     while IFS= read -r f; do
         [[ -n "$f" ]] || continue
         case "$f" in
-            fortisoar-widget-harness/tests/*.test.js|fortisoar-widget-harness/tests/*.test.ts) [[ -f "$d/$f" ]] && sel[$(basename "$f")]=1 ;;
+            fortisoar-widget-harness/tests/*.test.js|fortisoar-widget-harness/tests/*.test.ts) [[ -f "$d/$f" ]] && sel[$f]=1 ;;
             scripts/*|fortisoar-widget-harness/*|Makefile|.github/*)
                 n="$(basename "$f")"; case "$n" in *.ts|*.js) n="${n%.*}" ;; esac
-                while IFS= read -r t; do [[ -n "$t" ]] && sel[$(basename "$t")]=1; done < <(cd "$d" && grep -lF -- "$n" "${tests[@]}" 2>/dev/null) ;;
+                while IFS= read -r t; do [[ -n "$t" ]] && sel[$t]=1; done < <(cd "$d" && grep -lF -- "$n" "${tests[@]}" 2>/dev/null) ;;
         esac
     done
     printf '%s\n' "${!sel[@]}" | sort
@@ -84,10 +84,15 @@ check_repo() {
         root)
             sel="$(printf '%s\n' "$files" | select_root_tests "$d" | paste -sd' ' -)"
             if [[ -z "$sel" ]]; then not_run "$name: no jest file maps to this diff (CI runs the full suite)"; return; fi
-            local host=() box=() f
-            for f in $sel; do
+            local host=() box=() live=() f p
+            for p in $sel; do
+                f="$(basename "$p")"
+                # tests/live and tests/e2e are outside the jest run (jest.config testPathIgnorePatterns): they need a box
+                # or a browser, so a diff that maps only there was not checked. Say so; never feed them to jest (that FAILS).
+                case "$p" in */tests/live/*|*/tests/e2e/*) live+=("$f"); continue ;; esac
                 if grep -qE 'process\.env\.WIDGETS_SRC|"\.\.", "widgets-src"|"\.\.", "\.\.", "widgets-src"|HARNESS, "\.\.", "widget' "$d/fortisoar-widget-harness/tests/$f" 2>/dev/null; then host+=("$f"); else box+=("$f"); fi
             done
+            (( ${#live[@]} )) && not_run "$name: live-only test(s) map to this diff and were not run (they need a box: make test-matrix-live): ${live[*]}"
             if (( ${#box[@]} )); then
                 $MAKE -C "$d" test-docker TESTS="${box[*]}"; rc=$?
                 if (( rc == 0 )); then :; elif (( rc == 2 )) && ! docker info >/dev/null 2>&1; then not_run "$name jest: no container engine (colima start): ${box[*]}"

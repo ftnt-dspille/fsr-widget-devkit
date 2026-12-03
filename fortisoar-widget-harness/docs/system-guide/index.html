@@ -657,7 +657,7 @@ stateDiagram-v2
 <tr><td><code>make test-e2e-spec WIDGET=|SPEC=</code></td><td>Tier 2: hermetic Playwright</td><td><span class="pill p-free">local</span></td></tr>
 <tr><td><code>make widget-inspect ARGS=</code></td><td>DOM facts for a mounted widget</td><td><span class="pill p-free">local</span></td></tr>
 <tr><td><code>make doctor [LOCAL=1]</code></td><td>Read-only health of repos, pins, box versions, dev-patch marker, box LLM</td><td><span class="pill p-box">box read</span></td></tr>
-<tr><td><code>make loop</code></td><td>Tier 3: local tests, free LLM smoke, copy working trees to the box, 35 s live smoke</td><td><span class="pill p-box">box</span></td></tr>
+<tr><td><code>make dev-ship BOX=</code></td><td>Tier 3: put the integration heads of the five repos on an experimental box, then live sanity</td><td><span class="pill p-box">box</span></td></tr>
 <tr><td><code>make widget-push WIDGET= SHIP_ENV=.env.&lt;box&gt;</code></td><td>Lint, unit, deploy one widget (1-2 min)</td><td><span class="pill p-box">box</span></td></tr>
 <tr><td><code>make push ENV= SSH_HOST= [DRY_RUN=1]</code></td><td>Connector, framework and every changed widget, idempotent</td><td><span class="pill p-box">box</span></td></tr>
 <tr><td><code>make ship-verify WIDGET=</code></td><td>Tier 4 release gate: lints, unit, e2e, introspect, deploy (bumps), live sweep</td><td><span class="pill p-high">release</span></td></tr>
@@ -684,7 +684,7 @@ stateDiagram-v2
 <tr><td>Scaffold a widget</td><td><code>make new-widget NAME=&lt;camelCase&gt; TITLE="..."</code></td></tr>
 <tr><td>Deploy one widget to a lab box</td><td><code>make widget-push WIDGET=&lt;name&gt; SHIP_ENV=.env.&lt;box&gt;</code></td></tr>
 <tr><td>Deploy everything that changed</td><td><code>make push ENV=.env.&lt;box&gt; SSH_HOST=&lt;alias&gt; DRY_RUN=1</code>, then without <code>DRY_RUN</code></td></tr>
-<tr><td>Daily agent iteration</td><td><code>make loop</code></td></tr>
+<tr><td>Daily agent iteration</td><td><code>make check</code>, then <code>make integrate</code> and <code>make dev-ship BOX=&lt;alias&gt;</code></td></tr>
 <tr><td>Test a widget from a worktree</td><td>Put it at <code>&lt;scratch&gt;/x/widgets-src/&lt;name&gt;</code> and pass <code>WIDGETS_SRC=&lt;scratch&gt;/x/widgets-src</code></td></tr>
 <tr><td>Check render size and boot regressions</td><td><code>make introspect-gate GATE_WIDGET=&lt;name&gt;</code></td></tr>
 </table></div>

@@ -46,7 +46,18 @@ br_who() {
 }
 
 # ---- the short deploy lock, shared with dev-ship (same dir, pid and since files) ------------
-# A caller that already holds it (dev-ship exports BR_LOCK_HELD_BOX) is let through.
+# A caller that already holds it (dev-ship exports BR_LOCK_HELD_BOX) is let through. So is a child of the
+# holder that did not inherit that export (an old dev-ship): when the lock's pid is one of OUR ancestors the
+# parent holds it for us, so we never wait on our own parent (that was a self-deadlock). We then own nothing
+# and release nothing: the parent frees the lock.
+_br_ancestor() {  # _br_ancestor <pid>: 0 when <pid> is an ancestor of this process
+    local p="$$" want="$1" n=0
+    while [[ -n "$p" && "$p" -gt 1 ]] && (( n++ < 64 )); do
+        p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+        [[ -n "$p" && "$p" == "$want" ]] && return 0
+    done
+    return 1
+}
 br_lock_take() {  # br_lock_take [wait-seconds]
     local wait="${1:-${BR_LOCK_WAIT:-300}}" t=0 pid
     [[ "${BR_LOCK_HELD_BOX:-}" == "$BR_BOX" ]] && return 0
@@ -54,6 +65,7 @@ br_lock_take() {  # br_lock_take [wait-seconds]
         pid="$(cat "$BR_LOCK/pid" 2>/dev/null || true)"
         if [[ -z "$pid" ]]; then sleep 1; pid="$(cat "$BR_LOCK/pid" 2>/dev/null || true)"; fi   # the holder is between mkdir and its pid file
         if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then rm -rf "$BR_LOCK"; continue; fi
+        if _br_ancestor "$pid"; then _br_say "the deploy lock on BOX=$BR_BOX is held by this deploy's parent (pid $pid): not waiting on it"; return 0; fi
         (( t >= wait )) && { _br_die "another deploy to BOX=$BR_BOX holds the lock (pid $pid, $(cat "$BR_LOCK/by" 2>/dev/null), since $(cat "$BR_LOCK/since" 2>/dev/null)); waited ${wait}s"; return 1; }
         (( t == 0 )) && _br_say "waiting for the deploy lock on BOX=$BR_BOX (held by pid $pid, $(cat "$BR_LOCK/by" 2>/dev/null))"
         sleep 2; t=$((t + 2))

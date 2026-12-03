@@ -88,12 +88,12 @@ describe("runner marks and unguarded targets", () => {
   test("ship.sh accepts the box-only markers and refuses a bare agent push", () => {
     const sh = fs.readFileSync(
       path.join(REPO, "fortisoar-widget-harness", "scripts", "ship.sh"), "utf8");
-    expect(sh).toMatch(/VIA_LOOP/);
+    expect(sh).not.toMatch(/VIA_LOOP/);   // make loop is gone
     expect(sh).toMatch(/VIA_WIDGET_PUSH/);
     // The guard still bites a CLAUDECODE invocation carrying neither marker.
     const r = spawnSync("bash", [path.join(REPO, "fortisoar-widget-harness", "scripts", "ship.sh"),
                                   "--bogus-flag"],
-      { cwd: REPO, env: { ...process.env, CLAUDECODE: "1", VIA_LOOP: "", VIA_WIDGET_PUSH: "",
+      { cwd: REPO, env: { ...process.env, CLAUDECODE: "1", VIA_WIDGET_PUSH: "",
                           CONFIRM_DEPLOY: "" }, encoding: "utf8", timeout: Math.max(20000, SPAWN_TIMEOUT_MS / 3) });
     expect(r.status).toBe(2);
     expect(`${r.stdout || ""}${r.stderr || ""}`).toMatch(/the user's to run; a human can override with CONFIRM_DEPLOY=1/);
