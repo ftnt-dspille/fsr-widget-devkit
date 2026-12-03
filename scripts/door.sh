@@ -391,7 +391,7 @@ prep_harness() {  # prints why local-chat cannot run here (rc 1), or nothing (rc
 # and seconds in the container. No engine: NOT RUN (never a silent host run). DOOR_DOCKER=0: the same files on the host. Only the files in
 # HOST_ONLY_JEST stay on the host: they read the widget checkouts (widgets-src/<name>), which the container does not
 # carry (they fail there with ENOENT on the widget's source).
-HOST_ONLY_JEST=" cardDomCoverage verdictVocabulary "
+HOST_ONLY_JEST=" cardDomCoverage verdictVocabulary cardKeyParity fixtureAudit "
 root_jest() {  # root_jest <dir> <name> <test file basename>...
     local d="$1" name="$2"; shift 2
     local f b tool=() host=()

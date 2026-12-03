@@ -513,6 +513,13 @@ describe("make check: suites and worktrees", () => {
       expect(log().some((x) => /test-unit FULL=1 TESTS=cardDomCoverage\.test\.js /.test(x))).toBe(true);
     });
 
+    test.each(["cardKeyParity", "fixtureAudit"])("%s reads the real widget source and fixtures (absent in the container), so it stays on the host", (name) => {
+      const r = rootRepo(); branch(r.dir, "feat/x", { "scripts/promote.sh": "#!/bin/sh\n# x\n", [`fortisoar-widget-harness/tests/${name}.test.js`]: "// x\n" });
+      expect(door("check", { DOOR_REPO: r.dir }).code).toBe(0);
+      expect(log().some((x) => new RegExp(`test-docker TESTS=\\S*${name}`).test(x))).toBe(false);
+      expect(log().some((x) => new RegExp(`test-unit FULL=1 TESTS=${name}\\.test\\.js `).test(x))).toBe(true);
+    });
+
     test("no container engine (exit 2): NOT RUN with the reason, never a host run; DOOR_DOCKER=0 is the explicit host run", () => {
       const r = run({ DOOR_ENGINE: "down" });
       expect(r.out).toMatch(/NOT RUN: \S+ jest: no container engine .*other\.test\.js promoteGate\.test\.js/);
