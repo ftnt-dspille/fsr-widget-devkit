@@ -46,7 +46,7 @@ beforeAll(() => {
   fs.mkdirSync(path.join(T, "bin"), { recursive: true });
   fs.writeFileSync(path.join(T, "bin", "docker"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const stubs = {
-    connector: { "scripts/box.sh": '#!/usr/bin/env bash\ncase "$BOX" in stab) echo "BOX=stab is a STABLE box: it takes code only through make stable" >&2; exit 2;; esac\necho "$BOX /dev/null"\n',
+    connector: { "scripts/box.sh": '#!/usr/bin/env bash\ncase "$BOX" in stab) echo "BOX=stab is a STABLE box: it takes code only through make stable" >&2; exit 2;; silent) exit 0;; esac\necho "$BOX /dev/null"\n',
       "scripts/dev_push.sh": '#!/usr/bin/env bash\necho "dev_push BOX=$BOX FSR_SRC=$FSR_SRC sanity_skipped=${SKIP_LIVE_SANITY:-} reason=${SKIP_LIVE_SANITY_REASON:-}" >> "$CALLS"\n' },
     root: { "fortisoar-widget-harness/scripts/ship.sh": '#!/usr/bin/env bash\necho "ship $1" >> "$CALLS"\n',
       "scripts/live-sanity.sh": '#!/usr/bin/env bash\necho "sanity $BOX" >> "$CALLS"\nIFS=: read -ra D <<< "$LIVE_SANITY_STAMP_REPOS"\nfor d in "${D[@]}"; do n=$(basename "$d"); s=$(git -C "$d" rev-parse HEAD); mkdir -p "$FSR_LIVE_SANITY_DIR/$n"\n echo "{\\"verdict\\":\\"${SANITY_VERDICT:-VERIFIED}\\",\\"dirty\\":false,\\"box\\":\\"$BOX\\",\\"sha\\":\\"$s\\"}" > "$FSR_LIVE_SANITY_DIR/$n/$s.json"; done\nexit 0\n' },
@@ -134,6 +134,10 @@ describe("make dev-ship", () => {
     const none = run("dev_ship.sh"); expect(none.code).not.toBe(0); expect(none.out).toMatch(/BOX=<experimental alias> is required/);
     const stable = ship({ BOX: "stab" }); expect(stable.code).not.toBe(0); expect(stable.out).toMatch(/STABLE box/);
     expect(calls()).toEqual([]); expect(fs.existsSync(path.join(T, "ds", "stab.lock"))).toBe(false);
+  });
+  test("a box resolver that names no env file is refused before any deploy, not deployed with a default env", () => {
+    const r = ship({ BOX: "silent" }); expect(r.code).not.toBe(0); expect(r.out).toMatch(/no env file/);
+    expect(calls()).toEqual([]); expect(fs.existsSync(path.join(T, "ds", "silent.lock"))).toBe(false);
   });
   test("deploys the integration heads once (connector+framework, each widget), live sanity once, records the shas, frees the lock", () => {
     const heads = Object.fromEntries(NAMES.map((n) => [n, advance(n)]));
