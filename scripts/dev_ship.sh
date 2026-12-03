@@ -8,6 +8,9 @@
 # ~/.cache/fsr-dev-ship/<box>.json, and a deploy whose integration head does not contain it
 # (git merge-base --is-ancestor) is refused, because it would overwrite someone's work on the box. Merge
 # integration into your branch (or just `make integrate` again), then re-run.
+# The one exception is a WORKING-TREE deploy by another agent (connector dev-push / ship-dev, scripts/box_record.sh):
+# that is work in progress that integration was never going to contain, so dev-ship does not stop: it prints
+# who and which branch it is replacing, and continues (agents are never blocked by each other's WIP).
 #
 # One short lock (mkdir, held only while this script runs) stops two overlapping deploys to one box: a
 # second caller is refused at once and told who holds it. There is no queue, no lease and no auto box pick.
@@ -45,8 +48,13 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     fi
     rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || die "could not take the deploy lock $LOCK"
 fi
-echo $$ > "$LOCK/pid"; date '+%H:%M:%S' > "$LOCK/since"
+echo $$ > "$LOCK/pid"; date '+%H:%M:%S' > "$LOCK/since"; echo "dev-ship" > "$LOCK/by"
 trap 'rm -rf "$LOCK"' EXIT
+# The lock is shared with the working-tree deploys (box_record.sh): the children of this script hold it
+# through us (BR_LOCK_HELD_BOX) and must not run the working-tree guard (BR_SKIP): integration is the union.
+export BR_LOCK_HELD_BOX="$BOX" BR_SKIP=1
+# shellcheck source=box_record.sh
+source "$HERE/scripts/box_record.sh"; br_init "$BOX" || die "could not read the per-box record"
 
 # --- the integration tree ---------------------------------------------------------------
 RFM="bash $HERE/scripts/run_from_main.sh"
@@ -73,6 +81,15 @@ for r in "${REPOS[@]}"; do
     old="${OLD[$r]}"; [[ -n "$old" ]] || continue
     d="$(dest "$r")"
     git -C "$d" cat-file -e "$old^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$(git -C "$d" for-each-ref --format='%(upstream:remotename)' refs/heads/main)" 2>/dev/null
+    if br_is_worktree_record "$r"; then
+        # Someone's working-tree deploy: WIP that integration was never going to contain. Name it, do not block.
+        lost="$(br_replaced_parts "$r" "$d" "${HEAD[$r]}")"   # the working-tree parts integration does not contain
+        if [[ -n "$lost" ]]; then
+            by="$(printf '%s\n' "$lost" | awk -F'\t' '{printf "%s%s (branch %s%s)", sep, $1, $2, ($3 == "true" ? ", with uncommitted changes" : ""); sep = "; "}')"
+            say "WARNING: $r: BOX=$BOX runs a working-tree deploy by ${by:-an unknown agent} that is NOT in integration (${HEAD[$r]:0:9}). This deploy replaces that work in progress on the box; they can put it back with their next dev-push, or make integrate to keep it. Continuing."
+        fi
+        continue
+    fi
     git -C "$d" cat-file -e "$old^{commit}" 2>/dev/null \
         || die "$r: BOX=$BOX runs ${old:0:9}, which this machine cannot find, so it cannot be shown to be in integration. Nothing was deployed. Fetch that repo's remote, or ask the owner"
     git -C "$d" merge-base --is-ancestor "$old" "${HEAD[$r]}" \
@@ -95,8 +112,9 @@ for w in agenticAssistant agenticAssistantMonitor; do
 done
 # What reached the box is recorded even when a later step fails: the additive rule must see it.
 if (( deploy_rc == 0 )); then
-    jq -n --arg b "$BOX" --arg f "${HEAD[framework]}" --arg c "${HEAD[connector]}" --arg a "${HEAD[agenticAssistant]}" --arg m "${HEAD[agenticAssistantMonitor]}" --arg r "${HEAD[root]}" \
-        '{box:$b, framework:$f, connector:$c, agenticAssistant:$a, agenticAssistantMonitor:$m, root:$r}' > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+    # Same file and top-level keys as ever (box + one sha per repo), plus the box_record.sh meta that names who deployed what.
+    br_write_integration "framework=${HEAD[framework]}" "connector=${HEAD[connector]}" "agenticAssistant=${HEAD[agenticAssistant]}" \
+        "agenticAssistantMonitor=${HEAD[agenticAssistantMonitor]}" "root=${HEAD[root]}" || die "could not write the per-box record"
 else
     die "a deploy step failed; the box state is unknown, so ${STATE##*/} was left as it was. Read the error above"
 fi

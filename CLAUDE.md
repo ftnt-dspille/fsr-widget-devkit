@@ -58,7 +58,17 @@ Speed first: each step is meant to take seconds to a few minutes, and none waits
    tree, and it is additive: the sha last deployed per repo is recorded
    (`~/.cache/fsr-dev-ship/<box>.json`) and a deploy whose integration head does not contain it is
    refused (merge integration first). A short lock, held only while it runs, stops two overlapping
-   deploys; there are no leases and no queue. BOX is required; a stable box is refused.
+   deploys; there are no leases and no queue. BOX is required; a stable box is refused. dev-ship does
+   not stop for another agent's working-tree deploy (see below): it names whose work in progress it
+   replaces, and goes on.
+   **Working trees may go to an experimental box too** (connector `make dev-push`, `make ship-dev`),
+   under one rule: every deploy contains what is already running. Those paths read the same record
+   (`scripts/box_record.sh`: per repo the sha, who deployed it, branch, dirty flag, time); if the box
+   runs work your tree lacks they merge it, and `origin/integration`, into a temporary detached copy of
+   your tree (your uncommitted and untracked files included), deploy that, and record it. Your own tree,
+   index and branch are never touched and nothing is stashed. A conflict stops the deploy before
+   anything is copied, naming the files and the other agent's branch. `ACTION=status|restore` are
+   unchanged.
 3. **`make batch-ship BOX=<experimental alias>`**: dev-ship the integration heads, require live sanity
    VERIFIED and green CI on them, write ONE batch stamp, then promote integration to main in
    dependency order (framework, connector, widgets, root) with `make promote`, the only thing that

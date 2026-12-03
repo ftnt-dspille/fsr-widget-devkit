@@ -41,6 +41,12 @@ connector's `scripts/box.sh --list`; per-box facts live in the auto-memory dir a
   queue for. dev-ship is additive: it refuses a deploy whose integration head does not contain what the box
   already runs (merge integration into your branch, `make integrate`, retry). A lock held only for the
   length of one deploy stops two overlapping deploys; a second caller is told who holds it and retries.
+  dev-ship does not refuse a record written by another agent's working-tree deploy: it prints a WARNING
+  naming the agent and branch whose work in progress it replaces, and continues.
+- Working-tree deploys (connector `make dev-push`, `make ship-dev`) are additive too: they merge the
+  recorded work of others (and origin/integration) into a temporary copy of your tree, deploy that, and
+  stop with the conflicting files and the other branch named if it cannot. `scripts/box_record.sh` holds
+  the record (per repo: sha, who, branch, dirty, time) and the shared lock. Your own tree is never touched.
 - No box is picked for you: BOX=<experimental alias> is required. A stable box is refused.
 
 ## What agents may do
