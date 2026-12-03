@@ -243,3 +243,38 @@ touch "${site}/brokenpkg/__init__.py"
     expect(r.stdout).not.toMatch(/agent_tree: READY/);
   });
 });
+
+describe("remove", () => {
+  // fsr_src/* links that slipped into main as tracked symlinks (mode 120000) used to make `remove` refuse every tree:
+  // it deleted them (they point into the shared checkout), then saw its own deletions as local changes.
+  function worldWithTrackedSymlinks() {
+    const w = world(); const r = w.root.dir;
+    g(r, "checkout", "-q", "main"); g(r, "reset", "-q", "--hard", "origin/main");
+    fs.mkdirSync(path.join(r, "fsr_src"), { recursive: true });
+    for (const n of ["app_min", "widgets"]) fs.symlinkSync(path.join(r, "fsr_src", n), path.join(r, "fsr_src", n));
+    g(r, "add", "-A"); g(r, "commit", "-qm", "symlinks"); g(r, "push", "-q", "origin", "main");
+    g(r, "checkout", "-q", "-b", "someone/else2"); g(r, "branch", "-q", "-D", "someone/else"); g(r, "checkout", "-q", "-B", "someone/else");
+    return w;
+  }
+
+  test("a tree whose main tracks fsr_src symlinks is removed: those deletions are not local changes", () => {
+    const w = worldWithTrackedSymlinks();
+    expect(at(w.env, "create", "ts").status).toBe(0);
+    const tree = path.join(T, "trees", "ts");
+    expect(fs.lstatSync(path.join(tree, "root", "fsr_src", "app_min")).isSymbolicLink()).toBe(true);   // tracked, so checked out
+    const r = at(w.env, "remove", "ts");
+    expect(r.stderr).not.toMatch(/modified or untracked|contains/);
+    expect(r.status).toBe(0);
+    expect(fs.existsSync(tree)).toBe(false);
+  });
+
+  test("a real modification in the tree still refuses the remove, and nothing is deleted", () => {
+    const w = worldWithTrackedSymlinks();
+    expect(at(w.env, "create", "tm").status).toBe(0);
+    const tree = path.join(T, "trees", "tm");
+    fs.writeFileSync(path.join(tree, "root", "v"), "my work\n");
+    const r = at(w.env, "remove", "tm");
+    expect(r.status).not.toBe(0);
+    expect(fs.readFileSync(path.join(tree, "root", "v"), "utf8")).toBe("my work\n");
+  });
+});

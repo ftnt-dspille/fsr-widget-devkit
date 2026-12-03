@@ -31,12 +31,12 @@ this doc holds the matrix.
 
 ## How to run
 
-> **Prereq - workers must be fresh.** The connector runs on cached in-memory
-> workers that only recycle on a **version-bumped publish** (KNOWLEDGEBASE §20.4).
-> If triage returns `no_fsr_configured`, the workers are stale - re-ship with
-> `make ship` (connector-repo Makefile) and confirm with `make bridge-check`
-> BEFORE blaming a prompt/flow. Ship + box diagnosis is standardized on that
-> Makefile (`make ship` / `ship-widget` / `verify` / `bridge-check` / `matrix`);
+> **Prereq - the box must run your code.** The connector runs on cached in-memory
+> workers that only recycle on a deploy. If triage returns `no_fsr_configured`,
+> the workers are stale - put the code on the box with `make dev-ship BOX=<alias>`
+> (after `make integrate`; run both from the root repo) and confirm with
+> `make bridge-check` (connector repo) BEFORE blaming a prompt/flow. Box diagnosis
+> is standardized on the connector Makefile (`verify` / `bridge-check` / `matrix`);
 > never hand-run `deploy.sh` / `ssh` / ad-hoc `pyfsr`.
 
 All live runs go through the WAF-safe infra (real desktop Chrome UA - FortiGuard

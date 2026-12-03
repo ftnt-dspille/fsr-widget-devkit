@@ -29,13 +29,13 @@ set -euo pipefail
 # pushes a widget to a box over REST -- no GitHub, no PyPI, nothing permanent --
 # so a box-only dev push is agent-allowed, matching CLAUDE.md ("agents own
 # direct-to-box work; PyPI release stays the user's"). Two box-only callers set
-# their marker: `make loop` (VIA_LOOP) and `make widget-push` (VIA_WIDGET_PUSH).
+# their marker: `make widget-push` and `make dev-ship` (VIA_WIDGET_PUSH).
 # A bare human-less invocation outside those is still refused unless a human
 # passes CONFIRM_DEPLOY=1.
-if [ -n "${CLAUDECODE:-}" ] && [ -z "${VIA_LOOP:-}" ] && [ -z "${VIA_WIDGET_PUSH:-}" ] \
+if [ -n "${CLAUDECODE:-}" ] && [ -z "${VIA_WIDGET_PUSH:-}" ] \
    && [ "${CONFIRM_DEPLOY:-}" != 1 ]; then
   echo "ship.sh: deploys/releases are the user's to run; a human can override with CONFIRM_DEPLOY=1" >&2
-  echo "   (box-only dev push: run it via 'make widget-push' or 'make loop', both agent-allowed)" >&2
+  echo "   (box-only dev push: run it via 'make widget-push' or 'make dev-ship', both agent-allowed)" >&2
   exit 2
 fi
 
