@@ -83,7 +83,7 @@ done
 deploy_rc=0
 if [[ "${HEAD[connector]}" != "${OLD[connector]}" || "${HEAD[framework]}" != "${OLD[framework]}" ]]; then
     say "connector ${HEAD[connector]:0:9} + framework ${HEAD[framework]:0:9} -> $BOX"
-    ( eval "$(AT env "$TREE_NAME")"; cd "$TREE/connector" && SKIP_LIVE_SANITY=1 BOX="$BOX" FSR_SRC="$TREE/framework" bash scripts/dev_push.sh ) || deploy_rc=1
+    ( eval "$(AT env "$TREE_NAME")"; cd "$TREE/connector" && SKIP_LIVE_SANITY=1 SKIP_LIVE_SANITY_REASON="dev-ship runs live sanity once after every repo is deployed" BOX="$BOX" FSR_SRC="$TREE/framework" bash scripts/dev_push.sh ) || deploy_rc=1
 else say "connector and framework are already at integration on $BOX"; fi
 if [[ "${HEAD[root]}" != "${OLD[root]}" && -f "$TREE/root/fortisoar-widget-harness/package.json" ]]; then ( cd "$TREE/root/fortisoar-widget-harness" && pnpm -s build >/dev/null ) || deploy_rc=1; fi
 for w in agenticAssistant agenticAssistantMonitor; do

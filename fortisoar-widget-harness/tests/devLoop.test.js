@@ -47,7 +47,7 @@ beforeAll(() => {
   fs.writeFileSync(path.join(T, "bin", "docker"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const stubs = {
     connector: { "scripts/box.sh": '#!/usr/bin/env bash\ncase "$BOX" in stab) echo "BOX=stab is a STABLE box: it takes code only through make stable" >&2; exit 2;; esac\necho "$BOX /dev/null"\n',
-      "scripts/dev_push.sh": '#!/usr/bin/env bash\necho "dev_push BOX=$BOX FSR_SRC=$FSR_SRC sanity_skipped=${SKIP_LIVE_SANITY:-}" >> "$CALLS"\n' },
+      "scripts/dev_push.sh": '#!/usr/bin/env bash\necho "dev_push BOX=$BOX FSR_SRC=$FSR_SRC sanity_skipped=${SKIP_LIVE_SANITY:-} reason=${SKIP_LIVE_SANITY_REASON:-}" >> "$CALLS"\n' },
     root: { "fortisoar-widget-harness/scripts/ship.sh": '#!/usr/bin/env bash\necho "ship $1" >> "$CALLS"\n',
       "scripts/live-sanity.sh": '#!/usr/bin/env bash\necho "sanity $BOX" >> "$CALLS"\nIFS=: read -ra D <<< "$LIVE_SANITY_STAMP_REPOS"\nfor d in "${D[@]}"; do n=$(basename "$d"); s=$(git -C "$d" rev-parse HEAD); mkdir -p "$FSR_LIVE_SANITY_DIR/$n"\n echo "{\\"verdict\\":\\"${SANITY_VERDICT:-VERIFIED}\\",\\"dirty\\":false,\\"box\\":\\"$BOX\\",\\"sha\\":\\"$s\\"}" > "$FSR_LIVE_SANITY_DIR/$n/$s.json"; done\nexit 0\n' },
     framework: { "fsr_playbooks/x.py": "x = 1\n" },
@@ -140,7 +140,11 @@ describe("make dev-ship", () => {
     const r = ship();
     expect(r.code).toBe(0);
     const c = calls();
-    expect(c.filter((x) => /^dev_push/.test(x))).toEqual([`dev_push BOX=box1 FSR_SRC=${clone("framework")} sanity_skipped=1`]);
+    const pushes = c.filter((x) => /^dev_push/.test(x));
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toContain(`dev_push BOX=box1 FSR_SRC=${clone("framework")} sanity_skipped=1 reason=`);
+    // dev_push.sh refuses a skip with no reason, so the reason must be set
+    expect(pushes[0]).toMatch(/reason=\S+/);
     expect(c.filter((x) => /^ship /.test(x)).sort()).toEqual(["ship agenticAssistant", "ship agenticAssistantMonitor"]);
     expect(c.filter((x) => /^sanity/.test(x))).toEqual(["sanity box1"]);
     expect(state()).toEqual({ box: "box1", ...heads });
