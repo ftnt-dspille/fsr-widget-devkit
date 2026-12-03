@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Drift warnings for `make doctor`. Warn only, never fail.
 
-1. Lap drift: a ledger step whose recent median is over its budget
-   (scripts/laps_summary.py --drift).
-2. Doc drift: the agent docs (root and connector CLAUDE.md and TESTING.md, the
+1. Doc drift: the agent docs (root and connector CLAUDE.md and TESTING.md, the
    skills under .claude/skills) name a make target, a script path or a make
    variable that no longer exists in this checkout, the connector or the framework.
 
-  drift_check.py [--root DIR] [--connector DIR] [--framework DIR] [--ledger FILE]
+  drift_check.py [--root DIR] [--connector DIR] [--framework DIR]
 
-3. CI state: the latest main CI of each repo in the solution pack (root, connector, framework,
-   the two widgets), via `scripts/door.sh ci all`; a red main is flagged loudly with the failing job
-   names. Skipped when this root has no scripts/door.sh.
+2. CI state: the latest main CI of each repo in the solution pack (root, connector, framework,
+   the two widgets), via `scripts/ci_main.sh all`; a red main is flagged loudly with the failing job
+   names. Skipped when this root has no scripts/ci_main.sh.
 
 A line a reader meant as a retired or example name can carry `(retired)` or
 `(example)` after the token; it is skipped.
@@ -127,41 +125,32 @@ def doc_drift(root, conn, fw):
     return out
 
 
-def lap_drift(ledger):
-    if not os.path.isfile(ledger) or not os.path.getsize(ledger):
-        return []
-    tail = subprocess.run(["tail", "-n", "200", ledger], capture_output=True, text=True).stdout
-    r = subprocess.run([sys.executable, os.path.join(HERE, "laps_summary.py"), "--drift"], input=tail, capture_output=True, text=True)
-    return [l for l in r.stdout.splitlines() if l.strip()]
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=os.path.dirname(HERE))
     ap.add_argument("--connector", default=None)
     ap.add_argument("--framework", default=None)
-    ap.add_argument("--ledger", default=os.environ.get("FSR_LAP_LEDGER", os.path.expanduser("~/.cache/fsr-laps.tsv")))
     a = ap.parse_args(argv)
-    warns = lap_drift(a.ledger) + ["WARN doc drift: " + w for w in doc_drift(a.root, a.connector, a.framework)]
+    warns = ["WARN doc drift: " + w for w in doc_drift(a.root, a.connector, a.framework)]
     for w in warns:
         print(w)
-    ci = os.path.join(a.root, "scripts", "door.sh")
+    ci = os.path.join(a.root, "scripts", "ci_main.sh")
     if os.path.exists(ci):
         env = {**os.environ, "FSR_TOOL_HOME": a.root}
         if a.connector:
             env["CONN_REPO"] = a.connector   # the repos doctor was asked about, not the door's own default guess
         if a.framework:
             env["FSR_FRAMEWORK_REPO"] = a.framework
-        r = subprocess.run(["bash", ci, "ci", "all"], capture_output=True, text=True, env=env)
+        r = subprocess.run(["bash", ci, "all"], capture_output=True, text=True, env=env)
         print(r.stdout.rstrip())
         if r.returncode == 1:
-            print("WARN CI RED ON MAIN: see the !!! line(s) above; make ship refuses those repos unless the branch is green on the failing checks")
+            print("WARN CI RED ON MAIN: see the !!! line(s) above; fix main before piling more onto integration")
         elif r.returncode != 0:
             # unreadable (no gh, no GitHub remote, API error) or the check itself crashed: never a silent pass
             print("WARN CI OF MAIN UNREADABLE: see the !!! line(s) above" if r.stdout.strip() else
                   "WARN CI OF MAIN UNREADABLE: the CI check produced no output (rc %d): %s" % (r.returncode, r.stderr.strip()[:300]))
     if not warns:
-        print("drift: no lap step over budget, no doc names a missing target, path or variable")
+        print("drift: no doc names a missing target, path or variable")
     return 0
 
 

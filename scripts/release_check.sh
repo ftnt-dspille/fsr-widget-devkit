@@ -4,7 +4,7 @@
 #
 #   1. the FULL connector suite, in the Linux container (host when no engine), against the framework main
 #   2. the framework suites (fsr_playbooks/tests and tooling/tests, one process each)
-#   3. green CI on every repo's main (door.sh ci status), waiting for a pending run
+#   3. green CI on every repo's main (ci_main.sh status), waiting for a pending run
 #
 # On success it records the five heads (root, framework, connector, the two widgets) in
 # ${FSR_RELEASE_CHECK_DIR:-~/.cache/fsr-release-check}/<key>.json, like a live-sanity stamp. `make stable` calls
@@ -20,7 +20,7 @@
 # the same suites run on the host, with FSR_ALL_WIDGETS and FSR_WIDGET_HARNESS set to the release trees, or the run is NOT RUN.
 #
 # Test hooks: RC_SRC_ROOT RC_SRC_FW RC_SRC_CONN RC_SRC_AA RC_SRC_MON (use these trees, do not build any),
-# RC_PY_DOCKER (container runner), RC_PY (python for the framework suites), RC_DOOR (the door script), RC_CI_WAIT / RC_CI_POLL.
+# RC_PY_DOCKER (container runner), RC_PY (python for the framework suites), RC_CI (the CI script), RC_CI_WAIT / RC_CI_POLL.
 set -uo pipefail
 
 ROOT="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -28,7 +28,7 @@ DIR="${FSR_RELEASE_CHECK_DIR:-$HOME/.cache/fsr-release-check}"
 
 # The record is keyed on what SHIPS, not on the head: a tooling-only or fixture-only main move (a test, a doc, a
 # changed_tests.sh rule, an eval fixture) leaves it valid, any change to a shipped path invalidates it. "Shipped" is the
-# root repo's .github/package-inputs `ship` lines (the classification the doors and make promote use), plus .github/ itself
+# root repo's .github/package-inputs `ship` lines (what make stable and release-check key on), plus .github/ itself
 # (promote treats any .github change as shipped). Per repo the key holds the git tree id of each shipped path.
 RC_NAMES=(fsr_all_widgets fsr-playbook-framework conn_main agenticAssistant agenticAssistantMonitor)
 
@@ -66,7 +66,7 @@ verify() {
 }
 
 run() {
-    local root fw conn aa mon py rc=0 door="${RC_DOOR:-$ROOT/scripts/door.sh}" d name
+    local root fw conn aa mon py rc=0 door="${RC_CI:-$ROOT/scripts/ci_main.sh}" d name
     if [[ -n "${RC_SRC_ROOT:-}" ]]; then
         root="$RC_SRC_ROOT"; fw="$RC_SRC_FW"; conn="$RC_SRC_CONN"; aa="$RC_SRC_AA"; mon="$RC_SRC_MON"
     else
@@ -112,7 +112,7 @@ run() {
     for d in "$root" "$fw" "$conn" "$aa" "$mon"; do
         name="$(basename "$d")"
         while :; do
-            line="$(bash "$door" ci status "$d" "$name" 2>&1)"; rc=$?
+            line="$(bash "$door" status "$d" "$name" 2>&1)"; rc=$?
             echo "$line"
             (( rc == 3 && SECONDS < deadline )) || break
             sleep "$poll"

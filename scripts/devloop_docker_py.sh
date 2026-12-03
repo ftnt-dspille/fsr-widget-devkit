@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The connector's or the framework's pytest suites in a Linux container. Internal to the doors (door.sh
-# check and ship, release_check.sh); there is no make target for it.
+# The connector's or the framework's pytest suites in a Linux container. Internal to make check and release-check
+# (check.sh, release_check.sh); there is no make target for it.
 #
 #   devloop_docker_py.sh connector <connector dir> [pytest args...]
 #     DEVLOOP_FRAMEWORK_DIR  the framework checkout the suite runs against (the bundled leg)

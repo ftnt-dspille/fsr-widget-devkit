@@ -34,10 +34,10 @@ beforeEach(() => {
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "FSR_TOOL_HOME"]) delete ENV[k];
   fs.writeFileSync(path.join(T, "pydock"), '#!/usr/bin/env bash\necho "container $* | FW=$DEVLOOP_FRAMEWORK_DIR" >> "$CALLS"\n[ "$1" = framework ] && exit "${PYDFW_RC:-0}"\nexit "${PYD_RC:-0}"\n', { mode: 0o755 });
   fs.writeFileSync(path.join(T, "fakepy"), '#!/usr/bin/env bash\necho "python $* | cwd=$PWD" >> "$CALLS"\nexit "${PY_RC:-0}"\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(T, "fakedoor"), '#!/usr/bin/env bash\necho "door $* " >> "$CALLS"\ncase "$4" in "${CI_RED:-none}") echo "RED ($4)"; exit 1;; "${CI_PENDING:-none}") echo pending; exit 3;; esac\necho "green"; exit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(T, "fakedoor"), '#!/usr/bin/env bash\necho "door $* " >> "$CALLS"\ncase "$3" in "${CI_RED:-none}") echo "RED ($3)"; exit 1;; "${CI_PENDING:-none}") echo pending; exit 3;; esac\necho "green"; exit 0\n', { mode: 0o755 });
   trees = { root: tree("root"), fw: tree("fw", { "fsr_playbooks/tests/t.py": "", "tooling/tests/t.py": "" }), conn: tree("conn"), aa: tree("aa"), mon: tree("mon") };
   ENV = { ...ENV, RC_SRC_ROOT: trees.root, RC_SRC_FW: trees.fw, RC_SRC_CONN: trees.conn, RC_SRC_AA: trees.aa, RC_SRC_MON: trees.mon,
-          RC_PY_DOCKER: path.join(T, "pydock"), RC_PY: path.join(T, "fakepy"), RC_DOOR: path.join(T, "fakedoor") };
+          RC_PY_DOCKER: path.join(T, "pydock"), RC_PY: path.join(T, "fakepy"), RC_CI: path.join(T, "fakedoor") };
 });
 afterEach(() => fs.rmSync(T, { recursive: true, force: true }));
 const heads = () => [trees.root, trees.fw, trees.conn, trees.aa, trees.mon];
@@ -54,7 +54,7 @@ describe("release-check run", () => {
     expect(fwRuns[0]).toContain(`framework ${trees.fw} -m not live and not slow fsr_playbooks/tests`);
     expect(fwRuns[1]).toContain("tooling/tests");
     expect(l.filter((x) => /^python -m pytest/.test(x)).length).toBe(0);
-    expect(l.filter((x) => /^door ci status/.test(x)).length).toBe(5);
+    expect(l.filter((x) => /^door status/.test(x)).length).toBe(5);
     expect(fs.readdirSync(REC).length).toBe(1);
     expect(run(["verify", ...heads()]).code).toBe(0);
   });
@@ -156,7 +156,7 @@ describe("release-check keys on what ships (package-inputs), not on the head", (
   test("a tooling-only or fixture-only move on any main keeps the record valid", () => {
     commit(trees.conn, "scripts/changed_tests.sh", "# rule\n");
     commit(trees.conn, "tests/fixtures/eval.json", "{}\n");
-    commit(trees.root, "scripts/door.sh", "# door\n");
+    commit(trees.root, "scripts/check.sh", "# check\n");
     commit(trees.fw, "tooling/t.py", "t = 1\n");
     expect(run(["verify", ...heads()]).code).toBe(0);
   });
