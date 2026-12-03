@@ -3,10 +3,10 @@ name: connector-dev-deploy
 description: Use when changing the agentic-assistant connector or the fsr_playbooks framework and moving it to a box (new operation, dependency install trouble, info.json config fields, release ordering), or when a deploy "succeeded" but the box behaves like old code.
 ---
 
-# Connector and framework: what the doors do not tell you
+# Connector and framework: what the dev-loop commands do not tell you
 
 The loop is `make check`, `make integrate`, then `make dev-ship BOX=<alias>` (project CLAUDE.md). Agents use the make
-front doors only: never `scripts/deploy.sh`, raw ssh or ad-hoc pyfsr snippets. PyPI releases
+targets only: never `scripts/deploy.sh`, raw ssh or ad-hoc pyfsr snippets. PyPI releases
 (`make deploy FW=...`, `release-ship`) are the owner's. A STABLE box never gets a push: it takes
 code only through `make stable`.
 
