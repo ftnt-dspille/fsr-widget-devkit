@@ -201,6 +201,23 @@ describe("make dev-ship", () => {
     expect(after.meta.connector.mode).toBe("integration");   // the record now says integration runs there
     lockGone();
   });
+  test("run from main, it loads box_record.sh from that main commit, not from a caller checkout that predates it", () => {
+    const old = path.join(T, "oldhome");
+    fs.rmSync(old, { recursive: true, force: true }); fs.mkdirSync(path.join(old, "scripts"), { recursive: true });
+    for (const f of ["run_from_main.sh", "agent_tree.sh"]) fs.copyFileSync(path.join(ROOT, "scripts", f), path.join(old, "scripts", f));
+    git(old, "init", "-q", "-b", "main"); git(old, "add", "-A"); git(old, "commit", "-qm", "old: no box_record.sh");
+    const oldSha = git(old, "rev-parse", "HEAD");
+    fs.copyFileSync(path.join(ROOT, "scripts", "box_record.sh"), path.join(old, "scripts", "box_record.sh"));
+    git(old, "add", "-A"); git(old, "commit", "-qm", "main: has box_record.sh");
+    const mainSha = git(old, "rev-parse", "HEAD");
+    git(old, "checkout", "-q", oldSha);   // the caller's checkout predates the helper
+    advance("connector");
+    const r = ship({ FSR_TOOL_HOME: old, RUN_FROM_MAIN_SHA: mainSha });
+    expect(r.out).not.toMatch(/box_record\.sh: No such file|could not read the per-box record/);
+    expect(r.code).toBe(0);
+    expect(fs.existsSync(path.join(old, "scripts", "box_record.sh"))).toBe(false);
+    lockGone();
+  });
   test("a held lock refuses at once and names the holder; a lock left by a dead process is taken over", () => {
     fs.mkdirSync(path.join(T, "ds", "box1.lock"), { recursive: true });
     fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), `${process.pid}\n`);

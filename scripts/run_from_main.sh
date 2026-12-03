@@ -11,6 +11,8 @@
 #
 # FROM_TREE=1 runs the working-tree copy instead: for developing the script itself
 # (it still gets FSR_TOOL_HOME, so both modes take the same code path).
+# The script also gets RUN_FROM_MAIN_SHA=<the main commit it came from>, so helpers it
+# sources come from that same commit, not from a checkout that may predate them.
 # RUN_FROM_MAIN_QUIET=1 drops the one-line "from origin/main <sha>" notice.
 set -euo pipefail
 name="${1:?usage: run_from_main.sh <script> [args...]}"; shift
@@ -26,4 +28,4 @@ tmp="$(mktemp "${TMPDIR:-/tmp}/run_from_main.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 git -C "$here" show "$sha:$rel" > "$tmp"
 [ -n "${RUN_FROM_MAIN_QUIET:-}" ] || echo "$name: from $remote/main ${sha:0:9}" >&2
-FSR_TOOL_HOME="$here" bash "$tmp" "$@"
+FSR_TOOL_HOME="$here" RUN_FROM_MAIN_SHA="$sha" bash "$tmp" "$@"
