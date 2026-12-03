@@ -49,9 +49,9 @@ test("FROM_TREE=1 runs the working-tree copy", () => {
 
 test("every agent-tree make target goes through the wrapper", () => {
   const mk = fs.readFileSync(path.join(ROOT, "Makefile"), "utf8");
-  for (const sub of ["create", "status", "stamp", "promote"])
+  for (const sub of ["create", "status"])
     expect(mk).toMatch(new RegExp(`bash scripts/run_from_main\\.sh agent_tree\\.sh ${sub} `));
-  expect(mk).not.toMatch(/bash scripts\/agent_tree\.sh (create|status|stamp|promote)/);
+  expect(mk).not.toMatch(/bash scripts\/agent_tree\.sh (create|status)/);
 });
 
 test("agent_tree.sh takes its home from FSR_TOOL_HOME", () => {

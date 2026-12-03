@@ -53,7 +53,7 @@ test("the mechanism is run_from_main.sh, not a copy of it in promote_main.sh", (
 });
 
 test("the make target goes through the wrapper", () => {
-  expect(fs.readFileSync(path.join(ROOT, "Makefile"), "utf8")).toMatch(/^promote:.*\n\t@\$\(LAP\) promote --budget \d+ -- bash \$\(CURDIR\)\/scripts\/promote_main\.sh$/m);
+  expect(fs.readFileSync(path.join(ROOT, "Makefile"), "utf8")).toMatch(/^promote:.*\n\t@bash \$\(CURDIR\)\/scripts\/promote_main\.sh$/m);
 });
 
 // After the promote, promote_main.sh refreshes the central hooks from root main (it fetches the real remote and

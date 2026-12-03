@@ -19,7 +19,7 @@ Each widget is its own repo, listed in `widgets.manifest` (`make widgets` clones
 The build packs each widget from `widgets-src/<name>/widget`, writes it in the **published** form
 (`Ctrl` controllers, `development: false`) so the Import Wizard installs it live instead of as a
 draft, takes the widget versions from their `info.json`, and points the dashboard at them. Bump a
-widget with `make widget-push WIDGET=<name> BOX=<alias> BUMP=patch`, then rebuild.
+widget with `make integrate` and `make dev-ship BOX=<alias>`, then rebuild.
 
 ## Install
 

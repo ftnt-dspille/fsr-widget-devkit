@@ -18,8 +18,8 @@ test.each([
   ["git push --no-verify origin feat/x", /hooks/],
   ["SKIP_TESTS=1 git push origin feat/x", /bypass a gate/],
   ["ALLOW_UNVERIFIED=1 make promote REPO=r BRANCH=b", /bypass a gate/],
-  ['for p in "a b" "c d"; do set -- $p; make promote REPO=$1 BRANCH=$2; done', /promote-tree/],
-  ["set -- $x; make stable BOX=$1", /promote-tree/],
+  ['for p in "a b" "c d"; do set -- $p; make promote REPO=$1 BRANCH=$2; done', /batch-ship/],
+  ["set -- $x; make stable BOX=$1", /batch-ship/],
 ])("blocks: %s", (cmd, why) => {
   const r = run(cmd);
   expect(r.status).toBe(2);
@@ -28,7 +28,7 @@ test.each([
 
 test.each([
   "make promote REPO=/r BRANCH=feat/x",
-  "make promote-tree NAME=t1",
+  "make batch-ship BOX=92",
   "git push -u origin feat/main-fix",
   "git push origin feat/x",
   "cat scripts/deploy.sh",

@@ -74,8 +74,8 @@ gets a warning and a registered env file maps to its alias; agents are refused.
 | Target | Reaches the box when |
 |---|---|
 | `make stable` | the box is a stable box (`role = "stable"`), over REST only: the promoted mains go through the Import Wizard, then live sanity. Refused unless the stable guard passes (below) |
-| `make push` | an experimental box only: deploys the connector, framework and changed widgets over ssh. A stable box is refused |
-| `make widget-push` | an experimental box only: deploys one widget over ssh, then live sanity scoped to it. A stable box is refused |
+| `make dev-ship` | an experimental box only: deploys the `integration` heads of all five repos over ssh/REST, then live sanity once. A stable box is refused |
+| `make batch-ship` | an experimental box only: dev-ship, then the batch stamp and promote of integration to main |
 | `make ship-verify` | an experimental box only: deploys over ssh, then live-sweeps the same box. A stable box is refused |
 | `make test-live-sweep` | always: the live sweep |
 | `make test-mcp-surface-live` | always |
@@ -83,7 +83,6 @@ gets a warning and a registered env file maps to its alias; agents are refused.
 | `make test-designer-stage-live` | always; pushes and deletes a scratch playbook |
 | `make test-designer-apply-live` | always (docubot); pushes, saves and deletes a run-tagged scratch playbook |
 | `make introspect-soar` | always: renders the deployed widget against the baseline |
-| `make loop` | copies working trees to the box, then a live smoke (forwarded to the connector repo) |
 | `make doctor` | reads the box (`LOCAL=1` skips it); `SANITY=1` adds the live sanity pass |
 | `make session-health` | reads box sessions (`SOURCE=local` skips it) |
 | `make test-e2e-spec` | only with `E2E_LIVE=1` (live wire, `&real=1`; no BOX) |
@@ -94,8 +93,8 @@ uploads one solution-pack zip through the FortiSOAR Import Wizard's import API (
 `import_config`): the connector tarball (with the framework wheel built from the
 framework's main checkout bundled inside, so the box's pip needs no PyPI for it), both
 widget tarballs packed fresh by the harness packager, and the dashboard. It runs no
-ssh, rsync or PyPI step against the box. Every ssh push target (`push`, `widget-push`,
-`ship-verify`, `loop`, `dev-push`, `ship-dev`, the connector `deploy`/`deploy_chain`)
+ssh, rsync or PyPI step against the box. Every ssh push target (`dev-ship`,
+`ship-verify`, `dev-push`, `ship-dev`, the connector `deploy`/`deploy_chain`)
 refuses a stable box, with no override; `scripts/box.sh` `_bx_check_push_role` is the
 one check. `make stable` runs `scripts/stable_guard.py` first. It refuses unless the box
 is stable, each source repo (monorepo, framework, connector, both widgets) is clean on
@@ -120,8 +119,8 @@ prints its shuffle seed (replay with `SEED=<n>`).
 
 ## Live sanity (every dev push)
 
-A ~40-90s live pass that runs at the end of every push path: `make widget-push`
-here, and the connector repo's `make deploy` / `make ship` / `make loop` /
+A ~40-90s live pass that runs at the end of every push path: `make dev-ship`
+here, and the connector repo's `make deploy` / `make dev-push` /
 `make ship-dev` (its `scripts/live_sanity_hook.sh`). To re-check a box without
 pushing: `make doctor BOX=<name> SANITY=1` (there is no separate target).
 `SKIP_LIVE_SANITY=1` opts out and prints a loud "live sanity NOT run" line.
@@ -171,16 +170,16 @@ is never refused. A human who means to deploy from an agent shell passes
 
 | Layer | Refuses | Where |
 |---|---|---|
-| Makefile `deploy-guard` | `make release` and `ship-verify` (the publish path) unless `CONFIRM_DEPLOY=1`. Box deploys (`push`, `widget-push`, `loop`, the stable install) are the agent's: only publishing a release is the user's | "Effect-level guards" block at the top of the `Makefile`. Every protected target depends on it, so it runs before any prerequisite (`harness-build` included). `make -n` prints it and runs nothing. |
+| Makefile `deploy-guard` | `make release` and `ship-verify` (the publish path) unless `CONFIRM_DEPLOY=1`. Box deploys (`dev-ship`, the stable install) are the agent's: only publishing a release is the user's | "Effect-level guards" block at the top of the `Makefile`. Every protected target depends on it, so it runs before any prerequisite (`harness-build` included). `make -n` prints it and runs nothing. |
 | Runner refusal | a jest or Playwright run unless a make target set `VIA_MAKE=1` | `fortisoar-widget-harness/scripts/via-make-guard.js`, called by the jest `globalSetup` (`jest.config.js`, `jest.live.config.js`) and by `playwright.config.ts`. The Makefile sets `VIA_MAKE=1` only on the runner targets, in the same block. |
-| Script headers | `ship.sh`, `release.sh`, and `widget.js push` / `ship` unless `CONFIRM_DEPLOY=1` (`scripts/push.sh`, `install.sh`, `soar-add-theme.sh` are box deploys and run for an agent) | The first statement of each script, or the subcommand handler in `widget.ts`. `make loop` exports `VIA_LOOP=1` so the connector's loop can still widget-push through `ship.sh`. |
+| Script headers | `ship.sh`, `release.sh`, and `widget.js push` / `ship` unless `CONFIRM_DEPLOY=1` (`install.sh`, `soar-add-theme.sh` are box deploys and run for an agent) | The first statement of each script, or the subcommand handler in `widget.ts`. `make loop` exports `VIA_LOOP=1` so the connector's loop can still widget-push through `ship.sh`. |
 | `make promote` + git hook | any update of `main` (commit, merge incl. fast-forward, reset, pull; not `git update-ref` plumbing, which skips the hook; a permission deny rule covers the usual spelling) under `CLAUDECODE`, except the one `make promote REPO= BRANCH=` makes after finding a VERIFIED, clean live-sanity stamp for the branch head (or a stamped commit with the identical tree). `ALLOW_UNVERIFIED=1` is human-only | `scripts/promote.sh`; `scripts/githooks/reference-transaction` (aborts in the `prepared` phase; promote hands it a one-shot `<old> <new>` allow file in the git common dir). `make setup` points this repo and every `widgets-src/*` repo at `scripts/githooks` (repo-local `core.hooksPath`; shims chain to the global hooks). For another repo: `bash scripts/install-git-hooks.sh <repo>`. |
 | Connector/framework scripts | connector `deploy.sh`, `deploy_chain.sh`, `ship_dev.sh`, `dev_push.sh`, `dev_push_deps.sh`, `install_to_fsr.py` run directly under `CLAUDECODE` (no `MAKELEVEL`/`VIA_MAKE`); framework `release.sh` without `CONFIRM_DEPLOY=1` | `scripts/via_make_guard.sh` sourced first in each connector script; top of framework `scripts/release.sh`. |
-| Stable box | every ssh push target (`push`, `widget-push`, `ship-verify`, `loop`, connector `dev-push`, `ship-dev`, `deploy`) on a `role = "stable"` alias, with no override; `make stable` on a non-stable alias, or without the stable guard passing | `scripts/box.sh` `_bx_check_push_role` (every `push` token); `scripts/stable.sh` runs `scripts/stable_guard.py` before the install. Tests: connector `tests/test_box.py` (stable role), `tests/test_stable_guard.py` (the guard). |
+| Stable box | every ssh push target (`dev-ship`, `ship-verify`, connector `dev-push`, `ship-dev`, `deploy`) on a `role = "stable"` alias, with no override; `make stable` on a non-stable alias, or without the stable guard passing | `scripts/box.sh` `_bx_check_push_role` (every `push` token); `scripts/stable.sh` runs `scripts/stable_guard.py` before the install. Tests: connector `tests/test_box.py` (stable role), `tests/test_stable_guard.py` (the guard). |
 | Permission rules (advisory) | git `stash`, `rebase`, `push`, `merge`, `update-ref`, `commit --no-verify` / `-n`, `-c core.hooksPath`; bare jest/Playwright (direct, npx, pnpm); `scp`, `rsync`; direct deploy/install scripts and `widget.js push/ship`; the release make targets | `permissions.deny` in `.claude/settings.json`, matched by Claude Code itself. Per the Claude Code permissions docs a Bash deny pattern covers the usual spelling and is NOT a security boundary (`bash -c`, quoting, `git -C . push` get past it). It replaced a shell-parsing PreToolUse hook that kept drawing parser-bypass review findings; the docs say to use permission rules, not a hook, for hard allow/deny. The effect guards above are the enforcement. |
 
 Not guarded at effect level, on purpose:
-- `make loop`, `doctor`, `session-health` and the other test targets: dev iteration and reads. CLAUDE.md governs them.
+- `doctor`, `session-health` and the other test targets: dev iteration and reads. CLAUDE.md governs them.
 - Live tests (`test-live-sweep`, `test-matrix-live`, `test-designer-stage-live` and the rest): they read or write a box, but they are tests, not deploys.
 - Scripts that drive Chromium in-process (`widget-inspect`, `introspect`, `introspect-soar`, `widget.js verify-remote`). They do not load the Playwright config, so the runner refusal does not reach them. Their make targets carry `VIA_MAKE=1` as a marker only.
 
@@ -191,7 +190,7 @@ Known limits:
 
 Checking it:
 - `make test-full` (alias `make test`) runs `viaMakeGuard.test.js`, `makeDeployGuard.test.js` and `deployScriptGuards.test.js` (harness tests). They pass under `CLAUDECODE=1` only through the make targets.
-- **Ships run only the shipped thing's tests.** `make test-unit` (what `widget-push`, `ship-verify` and `loop` call) skips the repo's own tooling suites, the push/promote/guard/box-role tests that spawn make and git hundreds of times (`TOOLING_SUITES` in `fortisoar-widget-harness/jest.config.js`, the one list). They run in the repo's own gate: `make test-full` (= `make test`, `test-unit FULL=1 WIDGET=all`); run it before `make promote`. The connector does the same: `deploy.sh` and `loop.sh` pass `SKIP_TOOLING_TESTS=1` (`FULL_GATE=1` opts in), `make test` and pre-push run everything.
+- **Ships run only the shipped thing's tests.** `make test-unit` (what `ship-verify` calls) skips the repo's own tooling suites, the push/promote/guard/box-role tests that spawn make and git hundreds of times (`TOOLING_SUITES` in `fortisoar-widget-harness/jest.config.js`, the one list). They run in the repo's own gate: `make test-full` (= `make test`, `test-unit FULL=1 WIDGET=all`); run it before `make promote`. The connector does the same: `deploy.sh` and `loop.sh` pass `SKIP_TOOLING_TESTS=1` (`FULL_GATE=1` opts in), `make test` and pre-push run everything.
 - `promoteGate.test.js` (harness): promote refuses with no stamp, PARTIAL, FAIL, dirty, or another commit's stamp; fast-forwards and merges with a VERIFIED clean stamp (keeping unrelated WIP); the git hook refuses ff/merge/reset/update-ref/commit on main under `CLAUDECODE`.
 - `guardOtherReposInstall.test.js` (harness): the `--chain` install on a framework-style repo (global hooks + `.git/hooks`) and a connector-style bare repo (relative `scripts/hooks`, main in a worktree): main updates refused (ff, update-ref without an old value, `branch -f`), branch commits and integ merges allowed, every pre-existing hook still runs, `make promote` still lands.
 
@@ -265,15 +264,10 @@ them from your own licensed box. Without it, e2e fails with a
 
 ## The dev loop -- the default while building the agent
 
-Two commands (project CLAUDE.md): `make check` (tests for what you changed, no box, plus
-`make local-chat` when the agent loop changed) and `make ship [BOX=<alias>]` (push, box stamp only
-when the diff ships per `.github/package-inputs`, promote). Both work from the shared checkout, an
-agent tree or a worktree, and both record their phases in the lap ledger (`make laps`);
-`make doctor` warns when a step's recent median is over its budget. `make bench BOX=<alias>` runs
-the 11-22 timed task through the two doors on a throwaway branch (promote is a dry run) and prints
-it against that baseline (`scripts/devloop_baseline.tsv`). `make push`, `dev-push`, `widget-push`,
-`loop`, `ship-dev`, `promote` and the `*-tree` targets are what the doors compose; they stay as
-internals. One live UI row while iterating: `make test-live-sweep ROWS=2` (~1 min,
+Three commands (project CLAUDE.md): `make check` (tests for what you changed, no box), `make integrate` then
+`make dev-ship BOX=<alias>` (the integration heads on a box, live sanity once), and `make batch-ship BOX=<alias>`
+(dev-ship, CI, one batch stamp, promote). `make local-chat` is the box-free live test of your own code. `promote`
+and `dev-push` / `ship-dev` are what they compose; they stay as internals. One live UI row while iterating: `make test-live-sweep ROWS=2` (~1 min,
 `[[SWEEP-PARTIAL]]`).
 
 **What's actually failing in real chats?** `make session-health` reads the box's

@@ -5,7 +5,7 @@ description: Use when running tests or probes from a git worktree or a shared cl
 
 # Worktrees, venvs and "am I testing the code I think I am"
 
-`make check` and `make ship` work from the shared checkout, an agent tree or a worktree and pick
+`make check` and `make integrate` work from the shared checkout, an agent tree or a worktree and pick
 the right trees themselves; this skill is for when a result still looks wrong.
 
 ## Shared state hazards
@@ -56,5 +56,5 @@ the right trees themselves; this skill is for when a result still looks wrong.
   believing a burst of ERR_CONNECTION_REFUSED.
 - A UNIFORM `waitForFunction` boot timeout across unrelated specs is machine load, not a regression
   (check `uptime`, rerun alone). A real regression concentrates in few specs.
-- A widget worktree goes at `<dir>/widgets-src/<name>` and the harness is linked beside it; the door
+- A widget worktree goes at `<dir>/widgets-src/<name>` and the harness is linked beside it; check
   does the link, and `WIDGETS_SRC` points at that dir. The specs `require("../../../../fortisoar-widget-harness/...")`.

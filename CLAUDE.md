@@ -36,73 +36,66 @@ investigation into a playbook. The widget is the window; the connector is the en
 - **Local-only detail:** `docs/plans/` is gitignored because it carries box details.
   Index: `docs/plans/INDEX.md`.
 
-## The dev loop: two commands
+## The dev loop: three commands
 
 Work in a worktree off origin/main (one repo) or an agent tree (`make agent-tree NAME=<n>
 REPOS="connector=new:fix/x ..."`, then `eval "$(bash scripts/agent_tree.sh env <n>)"`), never in
 the shared checkouts: they hold other people's WIP, so never `git stash`, `pop` or rebase there.
-Then:
+Speed first: each step is meant to take seconds to a few minutes, and none waits for another agent.
 
 1. **`make check`**: the tests for what you changed, no box. Root: the jest files the diff touches
-   or names. Connector and framework: the pytest files it touches or imports. Widget: its unit
-   tests. That per-change loop is unit + scoped tests + types. The slow parts run only in the batch
-   gate, `FULL=1 make check`: widget e2e (when markup, CSS or a spec changed) and, when the diff
-   touches the agent loop (framework `fsr_playbooks/llm` or `mcp_server`, or the connector package),
-   `make local-chat` on a bundle (a sweep spec in the diff, else a default). Per change they are
-   named as deferred in the output.
-   Every step runs in a Linux container by default (jest, pytest, tool sweep, type gate, and at
-   batch the Playwright e2e and local-chat, whose model is a network call: Frank first, else Haiku
-   from the keychain); the host is the explicit fallback (`DOOR_DOCKER=0`, or no engine, said
-   loudly). Only the box (deploy, stamp, `make stable`) stays on the host, at ship time. It covers uncommitted and untracked files.
-   A part with no mapped test prints `NOT RUN`: that is not a pass, so add the test.
-2. **`make ship [BOX=<alias>]`**: commit first (ship proves a commit). It pushes the branch (CI
-   starts), classifies the diff with `.github/package-inputs`, and only when something ships
-   (package dir, build and deploy scripts) puts the code on `BOX` and stamps the head (BOX is then
-   required; a stable box is refused; a head already stamped is not redone). Then it runs
-   `make promote` per repo in dependency order, and frees the box lease. `DRY_RUN=1` stops before
-   the merge. In the connector repo the same two commands forward here.
+   or names. Connector and framework: the pytest files it touches or imports (plus the tool sweep
+   and the type gate). Widget: its unit tests. Everything runs in a Linux container (no engine:
+   `NOT RUN`, never a silent host run); it covers uncommitted and untracked files. A part with no
+   mapped test prints `NOT RUN`: that is not a pass, so add the test. Slow, model-bound checks are
+   their own commands: `make local-chat` (below) and `make test-e2e-spec SPEC=<file>`.
+2. **`make integrate`, then `make dev-ship BOX=<experimental alias>`**. Each repo (root, framework,
+   connector, the two widgets) has a shared branch `integration`: the union of finished, checked
+   features. Commit on your branch, run `make check`, then `make integrate` merges the branch into
+   `origin/integration` and pushes it (a lost race is fetched and retried; a conflict tells you to
+   merge `origin/integration` into your branch). `make dev-ship` puts the `integration` heads on
+   the box, recycles, and runs the live sanity once. It never deploys a feature branch or a working
+   tree, and it is additive: the sha last deployed per repo is recorded
+   (`~/.cache/fsr-dev-ship/<box>.json`) and a deploy whose integration head does not contain it is
+   refused (merge integration first). A short lock, held only while it runs, stops two overlapping
+   deploys; there are no leases and no queue. BOX is required; a stable box is refused.
+3. **`make batch-ship BOX=<experimental alias>`**: dev-ship the integration heads, require live sanity
+   VERIFIED and green CI on them, write ONE batch stamp, then promote integration to main in
+   dependency order (framework, connector, widgets, root) with `make promote`, the only thing that
+   moves main. `DRY_RUN=1` checks without deploying or merging. The full proof beyond that is
+   `make release-check` (full connector suite in the container, the framework suites, green CI on
+   every main); `make stable` refuses unless it passed on the exact mains it installs.
 
-**Gating is per change, then per batch.** One small change never runs the full suite or waits for
-full CI: `make ship` runs only the tests the diff touches (check's selection, no local-chat), the
-box stamp for what ships, and promotes without the wait for GitHub CI, the cross-repo full
-connector suite or the connector pre-push's full suite. CI still runs on main after the push and
-the doors flag a red main. `FULL=1 make ship` is the old full gate for one ship. The full proof is
-at the batch point: `make release-check` runs the full connector suite in the container, the
-framework suites and waits for green CI on every main, and records those heads; `make stable`
-refuses unless it passed on the exact mains it installs (`ARGS=--build-only` needs no record).
+**Local live testing comes before a box**: `make local-chat` (default bundle; `BUNDLE=<name>
+ASK=...` to steer) runs the real widget against the real connector with Frank or a fake model, no
+box, and saves a screenshot, transcript and tool calls. Use it to see your change work, then
+integrate and dev-ship for the proof on a real box.
 
-CI is never out of sight: `make doctor` and both doors print each repo's latest main CI (root,
-connector, framework, the two widgets) and flag a red main with its failing job. `make ship`
-refuses a repo whose main is red unless the branch is green on those same checks (it pushes the
-branch and waits for its CI: it may be the fix). Under `FULL=1` a framework ship also runs the
-connector suite against the new framework head before promote (the connector's required leg clones
-framework main); a per-change ship leaves that to `make release-check`.
+CI is never out of sight: `make doctor` prints each repo's latest main CI (root, connector,
+framework, the two widgets) and flags a red main with its failing job.
 
-That is the whole loop. Everything else (`push`, `dev-push`, `widget-push`, `loop`, `ship-dev`,
-`promote`, `stamp-tree`, `promote-tree`, `doctor SANITY=1 STAMP=`, box leases, `framework-path`)
-is internal: the doors call it, so do not type it. Drill-downs while iterating:
+Everything else (`promote`, `dev-push`, `ship-dev`, `doctor SANITY=1 STAMP=`, `framework-path`) is
+internal: the three commands call it, so do not type it. Drill-downs while iterating:
 `make test-unit WIDGET=<n>` or `TESTS=<file>`, `make test-e2e-spec SPEC=<file>`,
-`make local-chat BUNDLE=<name> [ASK=...]` (box-free: real widget, real connector, Frank or fake, a
-fixture bundle; read the saved png), `make widget-inspect ARGS='--widget <n> ...'` for DOM facts.
-`make test-docker TESTS="<pattern>"` runs the shell-heavy tooling suites in seconds in a Linux
-container (a local check, not proof). A widget worktree goes at `<dir>/widgets-src/<name>` (the
-harness finds widgets through its real path; the door links the harness beside it). `make bench
-BOX=<alias>` times the loop on a throwaway branch (never promoted) against the 11-22 baseline;
-`make laps` shows step timings.
+`make widget-inspect ARGS='--widget <n> ...'` for DOM facts. `make test-docker TESTS="<pattern>"`
+runs the shell-heavy tooling suites in seconds in a Linux container (a local check, not proof). A
+widget worktree goes at `<dir>/widgets-src/<name>` (the harness finds widgets through its real path;
+check links the harness beside it). A version bump for a stable box that must take code whose
+version did not change: `bash scripts/bump.sh <connector repo> patch`, then integrate and batch-ship.
 
 ## Rules
 
 - **The only thing off limits is publishing a release**: GitHub tags and release objects, and the PyPI
   publish they trigger (`make release`, `make release-ship`, `make deploy FW=...`). Never force-push or push
-  an unpromoted `main`. Everything else on the lab boxes is the agent's to run without asking: `make ship`,
+  an unpromoted `main`. Everything else on the lab boxes is the agent's to run without asking: `make dev-ship`, `make batch-ship`,
   box deploys, installs, `make stable`, staged faults, approving action cards in a test.
 - **A stable-role box (the customer demo) takes code only through `make stable BOX=<alias>`**
   (Import Wizard over REST). Every ssh path refuses it, with no override; do not
   look for one. `make stable` refuses unless each repo is clean, on remote main, and VERIFIED on an
   experimental box.
-- Main moves only through promote (inside `make ship`); a hook refuses any other update of main.
-  Never loop `make promote` in the shell: `ship` does it, one call per repo.
-- Bumps: `BUMP=patch` on the CLI. Never hand-edit `info.json` version or releaseNotes (a hand edit
+- Main moves only through promote (inside `make batch-ship`, which needs the batch stamp); a hook
+  refuses any other update of main. Never loop `make promote` in the shell: `batch-ship` does it.
+- Bumps: `bash scripts/bump.sh` (connector) or the widget CLI. Never hand-edit `info.json` version or releaseNotes (a hand edit
   desyncs the controller name). Rename with the `widget rename` CLI.
 - Commits: author as the user, no AI attribution lines. A global hook rejects en and em dashes;
   the connector is latin-1 on the box, so write hyphens. Never skip git hooks.

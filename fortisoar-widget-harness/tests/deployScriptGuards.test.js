@@ -41,7 +41,6 @@ describe.each(REFUSED)("%s refuses under CLAUDECODE before doing anything", (_la
 // Box deploys that publish nothing run under CLAUDECODE: each probe stops on its own harmless error
 // (missing env file, not root), never on the guard.
 const AGENT_ALLOWED = [
-  ["scripts/push.sh", "bash", [path.join(REPO, "scripts/push.sh")], { ENV: "/nonexistent/.env", DRY_RUN: "1" }],
   ["install.sh", "bash", [path.join(REPO, "scripts/install.sh")], {}],
   ["soar-add-theme.sh", "bash", [path.join(REPO, "scripts/soar-add-theme.sh")], {}],
 ];

@@ -5,7 +5,7 @@ description: Use when changing the agentic-assistant connector or the fsr_playbo
 
 # Connector and framework: what the doors do not tell you
 
-The loop is `make check` then `make ship BOX=<alias>` (project CLAUDE.md). Agents use the make
+The loop is `make check`, `make integrate`, then `make dev-ship BOX=<alias>` (project CLAUDE.md). Agents use the make
 front doors only: never `scripts/deploy.sh`, raw ssh or ad-hoc pyfsr snippets. PyPI releases
 (`make deploy FW=...`, `release-ship`) are the owner's. A STABLE box never gets a push: it takes
 code only through `make stable`.
@@ -30,7 +30,7 @@ code only through `make stable`.
   is untouched. Widgets are packed fresh with the harness packager.
 - The guard (`scripts/stable_guard.py`) refuses unless the box is `role = "stable"`, every repo is clean
   on its package inputs (`.github/package-inputs`), on main, equal to its remote main, and each HEAD
-  has a VERIFIED clean stamp from an experimental box. `make ship` makes that stamp.
+  has a VERIFIED clean stamp from an experimental box. `make dev-ship` makes that stamp.
 - Idempotent: a box already carrying the heads is not re-uploaded; a changed head re-imports.
 
 ## What bites on a box

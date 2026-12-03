@@ -8,7 +8,9 @@
       "Bash(make session-health)",
       "Bash(make test-unit WIDGET=*)",
       "Bash(make test-e2e-spec *)",
-      "Bash(make loop)",
+      "Bash(make integrate)",
+      "Bash(make dev-ship *)",
+      "Bash(make batch-ship *)",
       "Bash(make widget-inspect *)",
       "Bash(soardocs *)"
     ],

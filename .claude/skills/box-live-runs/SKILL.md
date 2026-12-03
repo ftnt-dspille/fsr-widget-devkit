@@ -10,10 +10,11 @@ connector's `scripts/box.sh --list`; per-box facts live in the auto-memory dir a
 `docs/plans/`.
 
 ## Getting code onto a box
-- `make check` (box-free) then `make ship BOX=<alias>`. When the diff ships, ship puts the working
-  code on the box, runs the live sanity pass, stamps the head, and promotes. You do not run
-  `loop`, `dev-push`, `widget-push` or `doctor SANITY=1` yourself. A skipped sanity is NOT a pass.
-- Before any box run, look box-free: `make local-chat BUNDLE=<name>` (check does it for agent-loop
+- `make check` (box-free), `make integrate`, then `make dev-ship BOX=<alias>`. dev-ship deploys the
+  `integration` heads (never your branch or working tree), runs the live sanity pass once and stamps the
+  heads. `make batch-ship BOX=<alias>` then requires that proof plus green CI and promotes integration to
+  main. You do not run `dev-push`, `ship-dev` or `doctor SANITY=1` yourself. A skipped sanity is NOT a pass.
+- Before any box run, look box-free: `make local-chat BUNDLE=<name>` (run it when the agent loop
   diffs). It does not prove the install; the box run does.
 - Verify the write, not the card: read the record back from the box after an approved action.
   Write checks run offline first (a sweep row on a `writable: true` fixture bundle); keep a live write
@@ -26,7 +27,7 @@ connector's `scripts/box.sh --list`; per-box facts live in the auto-memory dir a
 - Roles live in the pyfsr registry (`scripts/box.sh --role <alias>`: stable|experimental|unset).
   A `stable` box is the customer demo. It takes code ONLY through `make stable BOX=<alias>` (Import
   Wizard over REST: one solution pack with the connector, the promoted framework wheel bundled, both
-  widgets and the dashboard). `make ship` and every ssh path refuse it, with no override. Run
+  widgets and the dashboard). `make dev-ship` and every ssh path refuse it, with no override. Run
   `ARGS=--build-only` first to check the package. `make stable` refuses unless each source repo is clean,
   on remote main, and VERIFIED on an experimental box.
 - A dev-patched box reports the wheel's version while running other code: `make doctor BOX=<alias>`
@@ -35,19 +36,15 @@ connector's `scripts/box.sh --list`; per-box facts live in the auto-memory dir a
   box-side state over ssh, prove it is the box serving the API (make the failing call, see whether the
   log you tail changes).
 
-## The box lease (and when you do NOT wait for it)
-- A push or a live-sanity stamp takes a lease on the experimental box so another agent's checks never
-  run against your code. `make box-leases` shows holders; the owner alone frees one (`FORCE=1`).
-- **A widget-only push is leased per widget** (`<box>~<widget>`): `make widget-push` and a stamp whose
-  every repo is a widget repo set `FSR_LEASE_SCOPE`. Another agent holding the box for a connector,
-  the framework or a different widget does NOT block you. Only a second push of the same widget does.
-  Never wait for or ask about a holder when you are pushing one widget: run it. If it is refused, read
-  the refusal: it names the widget scope, so the holder is pushing that same widget.
-- Connector, framework and root pushes lease the whole box. If another agent holds it, use another
-  experimental alias (`scripts/box.sh --role <alias>`) instead of waiting.
+## Sharing a box (no leases, no waiting)
+- Every agent's feature is on the box through `integration`: the box runs the union, so there is nothing to
+  queue for. dev-ship is additive: it refuses a deploy whose integration head does not contain what the box
+  already runs (merge integration into your branch, `make integrate`, retry). A lock held only for the
+  length of one deploy stops two overlapping deploys; a second caller is told who holds it and retries.
+- No box is picked for you: BOX=<experimental alias> is required. A stable box is refused.
 
 ## What agents may do
-- Put working trees on an experimental box without asking (through `make ship`).
+- Put working trees on an experimental box without asking (through `make dev-ship`).
 - Never `make deploy FW=...` (PyPI release), `release-ship`, a tag, or a push of an unpromoted main.
   Permission for one release does not carry to the next.
 - Models: Frank first when reachable (VPN on, free, at most 3 concurrent sessions, `eco` slug).

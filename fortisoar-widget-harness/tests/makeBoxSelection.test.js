@@ -41,14 +41,6 @@ function make(args) {
   return { code: r.status, out: `${r.stdout || ""}${r.stderr || ""}`, calls: fs.readFileSync(log, "utf8") };
 }
 
-test("widget-push deploys and live-sanities the ONE resolved box", () => {
-  const r = make(["widget-push", "WIDGET=w", "BOX=alpha"]);
-  expect(r.code).toBe(0);
-  expect(r.out).toContain(`FSR_ENV_FILE=${stub}/.env.alpha`);
-  expect(r.out).toMatch(/BOX="alpha" WIDGETS="w"/);
-  expect(r.out).toMatch(/BOX='alpha' +bash ".*\/scripts\/box\.sh" --need env/);
-});
-
 test("ship-verify: the deploy and the sweep get the same box", () => {
   const r = make(["ship-verify", "WIDGET=w", "BOX=alpha", "CONFIRM_DEPLOY=1"]);
   expect(r.out).toContain(`FSR_ENV_FILE=${stub}/.env.alpha`);
@@ -75,7 +67,7 @@ test("no BOX: nothing is resolved at parse time and no env file is sourced", () 
 });
 
 test("WIDGETS_SRC defaults to a checkout that actually holds widget repos (worktree-safe)", () => {
-  const r = make(["widget-push", "WIDGET=w", "BOX=alpha"]);
+  const r = make(["ship-verify", "WIDGET=w", "BOX=alpha", "CONFIRM_DEPLOY=1"]);
   const m = r.out.match(/WIDGETS_SRC=(\S+) node scripts\/lint-angular/);
   expect(m).not.toBeNull();
   const dirs = fs.readdirSync(m[1]).filter((d) => fs.existsSync(path.join(m[1], d, "widget", "info.json")));

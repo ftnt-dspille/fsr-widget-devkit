@@ -52,11 +52,14 @@ instead of re-running.
 
 ## 4. Start, package, and ship via the scripts - never by hand
 
-- **Gating is per change, then per batch.** `make ship` runs the tests your diff touches plus the
-  box stamp for what ships, and promotes without waiting for full GitHub CI or running the full
-  suites (`FULL=1 make ship` restores that for one ship). The full connector suite, the framework
-  suites and green CI on every main run once, at `make release-check`; `make stable` refuses
-  unless it passed on the exact mains it installs.
+- **Three commands, in this order.** `make check` runs the tests your diff touches (no box).
+  `make integrate` merges your branch into the repo's shared `integration` branch and pushes it;
+  `make dev-ship BOX=<experimental alias>` puts the integration heads on a box and runs the live
+  sanity once (additive: it refuses a deploy that would overwrite what the box runs). `make
+  batch-ship BOX=<experimental alias>` dev-ships, requires live sanity and green CI on the heads,
+  writes one batch stamp and promotes integration to main. The full connector suite, the framework
+  suites and green CI on every main run once, at `make release-check`; `make stable` refuses unless
+  it passed on the exact mains it installs. `make local-chat` is the box-free live test.
 
 - **Dev server:** `make dev` (or `cd fortisoar-widget-harness && npm run dev`).
 - **Package + push to the lab box:** `cd fortisoar-widget-harness &&

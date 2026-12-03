@@ -67,58 +67,25 @@ const make = async (args, env = {}) => {
 };
 
 describe("unreleased-code pushes refuse a stable box before anything is sent", () => {
-  t("make push BOX=stable: refused, exit non-zero, push.sh never starts", async () => {
-    const r = await make(["push", "BOX=stab", "DRY_RUN=1"]);
-    expect(r.code).not.toBe(0);
-    expect(r.out).toMatch(/STABLE/);
-    expect(r.out).not.toMatch(/push\.sh|>> /);
-  });
-  t("make widget-push BOX=stable: refused before lint/unit/deploy", async () => {
-    const r = await make(["widget-push", "WIDGET=nope", "BOX=stab"]);
-    expect(r.code).not.toBe(0);
-    expect(r.out).toMatch(/STABLE/);
-    expect(r.out).not.toMatch(/lint|deployed|ship\.sh/i);
-  });
   t("make ship-verify BOX=stable: refused before the first gate", async () => {
     const r = await make(["ship-verify", "WIDGET=nope", "BOX=stab", "CONFIRM_DEPLOY=1"]);
     expect(r.code).not.toBe(0);
     expect(r.out).toMatch(/STABLE/);
     expect(r.out).not.toMatch(/1\/6/);
   });
-  t("make loop BOX=stable: refused before forwarding to the connector", async () => {
-    const r = await make(["loop", "BOX=stab"]);
+  t("make dev-ship BOX=stable: refused before a lock, a tree or a deploy exists", async () => {
+    const r = await make(["dev-ship", "BOX=stab"], { FROM_TREE: "1" });
     expect(r.code).not.toBe(0);
     expect(r.out).toMatch(/STABLE/);
-  });
-  t("scripts/push.sh itself refuses a stable box (direct call, DRY_RUN)", async () => {
-    const r = await ash("bash", ["scripts/push.sh"], { BOX: "stab", DRY_RUN: "1" });
-    expect(r.status).not.toBe(0);
-    expect(`${r.stderr}`).toMatch(/STABLE/);
-    expect(`${r.stdout}`).not.toMatch(/^>> (plan|connector|widget)/im);
+    expect(r.out).not.toMatch(/creating the integration tree|deploy/i);
   });
   t("ALLOW_STABLE_PUSH=1 is no override: a stable box takes only make stable, for a human too", async () => {
     for (const env of [{}, { CLAUDECODE: "1", CONFIRM_DEPLOY: "1" }]) {
-      const r = await ash("bash", ["scripts/push.sh"], { BOX: "stab", DRY_RUN: "1", ALLOW_STABLE_PUSH: "1", ...env });
+      const r = await ash("make", ["-o", "harness-build", "--no-print-directory", "dev-ship", "BOX=stab"], { FROM_TREE: "1", ALLOW_STABLE_PUSH: "1", ...env });
       expect(r.status).not.toBe(0);
-      expect(`${r.stderr}`).toMatch(/is a STABLE box: it takes code only through 'make stable/);
+      expect(`${r.stdout}${r.stderr}`).toMatch(/is a STABLE box: it takes code only through 'make stable/);
     }
   });
-});
-
-describe("experimental and unset-role boxes proceed", () => {
-  for (const box of ["expe", "unst"]) {
-    t(`push.sh BOX=${box} DRY_RUN=1 reaches the plan`, async () => {
-      const r = await ash("bash", ["scripts/push.sh"], { BOX: box, DRY_RUN: "1" });
-      expect(`${r.stderr}`).not.toMatch(/STABLE/);
-      expect(`${r.stdout}${r.stderr}`).toMatch(/target box: |>> /);
-    });
-    t(`make widget-push BOX=${box} passes the box gate and reaches the lint step`, async () => {
-      const r = await make(["widget-push", "WIDGET=nope", "BOX=" + box]);
-      expect(r.out).not.toMatch(/STABLE/);
-      expect(r.out).toMatch(/target box: /);
-      expect(r.out).toMatch(/lint|nope/i);
-    });
-  }
 });
 
 describe("read-only targets still reach a stable box", () => {
@@ -136,7 +103,7 @@ describe("read-only targets still reach a stable box", () => {
     });
   }
   t("the push targets, by contrast, request the push need", async () => {
-    for (const target of ["push", "widget-push", "ship-verify", "loop"]) {
+    for (const target of ["ship-verify"]) {
       const r = await ash("make", ["-n", "-o", "harness-build", "--no-print-directory", target, "WIDGET=w", "BOX=stab", "CONFIRM_DEPLOY=1"], {});
       expect(r.stdout).toMatch(/--need env,push/);
     }

@@ -24,7 +24,7 @@ DEV_PORT        := 14400
 TEST_PORT       := 14401
 INTROSPECT_PORT := 14403
 
-.PHONY: local-chat-docker test-e2e-docker check ship bench harness-build loop doctor session-health help setup install widgets assets new-widget dev start stop test test-full test-unit test-e2e-headed test-e2e-spec turn-hermetic local-chat test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local grade-export test-designer-stage-live test-designer-apply-live test-widget-ui-live introspect introspect-gate introspect-soar ship-verify release clean widget-inspect deploy-guard promote stable release-check
+.PHONY: local-chat-docker test-e2e-docker check integrate dev-ship batch-ship harness-build doctor session-health help setup install widgets assets new-widget dev start stop test test-full test-unit test-e2e-headed test-e2e-spec turn-hermetic local-chat test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local grade-export test-designer-stage-live test-designer-apply-live test-widget-ui-live introspect introspect-gate introspect-soar ship-verify release clean widget-inspect deploy-guard promote stable release-check agent-tree status-tree test-docker
 
 # --- Effect-level guards -----------------------------------------------------
 # Claude Code sets CLAUDECODE=1 in every shell it spawns. These are the real
@@ -32,7 +32,7 @@ INTROSPECT_PORT := 14403
 # .claude/settings.json are advisory. Each block below is the ONE copy of its check.
 #
 # 1. Publishing a release (a GitHub tag, which fires the release and PyPI workflows) is the user's.
-#    Every box deploy (push, widget-push, loop, stable) is the agent's. The release target depends on
+#    Every box deploy (dev-ship, batch-ship, stable) is the agent's. The release target depends on
 #    deploy-guard, which runs before any prerequisite (harness-build included). A human overrides with CONFIRM_DEPLOY=1.
 define require_human
 if [ -n "$$CLAUDECODE" ] && [ "$$CONFIRM_DEPLOY" != 1 ]; then echo "$(1): publishing a release is the user's to run; a human can override with CONFIRM_DEPLOY=1" >&2; exit 2; fi
@@ -46,65 +46,43 @@ deploy-guard:
 #    doctor, session-health and the other non-runner targets.
 test-unit test-e2e-headed test-e2e-spec turn-hermetic test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local test-designer-stage-live test-widget-ui-live widget-inspect local-chat introspect introspect-soar: export VIA_MAKE := 1
 
-# 3. Box-only dev deploys are the agent's iteration (CLAUDE.md: agents own
-#    direct-to-box work; only the GitHub/PyPI release path -- release, push,
-#    ship-verify -- stays the user's). make loop and make widget-push both just
-#    push a widget to a box over REST, so each exports its own marker that the
-#    ship.sh header check accepts: VIA_LOOP (loop) and VIA_WIDGET_PUSH
-#    (widget-push). Nothing else reads them.
-loop: export VIA_LOOP := 1
-
-# 4. Feature branches reach main only after live confirmation. make promote is the
+# 3. Box-only dev deploys are the agent's iteration (CLAUDE.md: agents own direct-to-box work; only the
+#    GitHub/PyPI release path -- release, ship-verify -- stays the user's). make dev-ship is the one way
+#    an agent puts code on a shared box, and it deploys only the integration heads.
+# 4. Integration reaches main only after live confirmation (make batch-ship). make promote is the
 #    ONE way an agent moves main (any repo: root, widgets-src/*, connector,
 #    framework, docubot); scripts/githooks/reference-transaction refuses every
 #    other update of main under CLAUDECODE. Merges locally, then pushes main to its upstream (NO_PUSH=1 skips).
-# --- The two front doors (scripts/door.sh) -------------------------------------
-# Agents type these two. Every target below them is an internal they compose.
-# Works from the shared checkout, an agent tree (every changed repo) or a worktree.
-check: ## FRONT DOOR 1: tests for what you changed, no box, every step in a Linux container by default (DOOR_DOCKER=0 = host). FULL=1 adds widget e2e and local-chat: the batch gate. Repo = the one you are in; DOOR_REPO=<path|name> picks another
-	@$(RFM) door.sh check
+# --- The three commands (scripts/check.sh, integrate.sh, dev_ship.sh, batch_ship.sh) --------------
+# 1. make check          tests for what you changed, no box (a skip is NOT RUN, never a pass)
+# 2. make integrate      merge your branch into the repo's shared `integration` branch and push it;
+#    make dev-ship BOX=  put the integration heads on an experimental box and run the live sanity once
+# 3. make batch-ship BOX=  dev-ship, then promote integration to main (only a batch stamp lets main move)
+check: ## 1. Tests for what you changed, no box: every step in a Linux container. Repo = every changed repo of your agent tree, else the one you are in
+	@$(RFM) check.sh
 
-ship: ## FRONT DOOR 2: push the branch, run the tests the diff touches (FULL=1 adds the full suites and the CI wait), stamp on BOX=<alias> only when the diff ships (package inputs), then promote. DRY_RUN=1 stops before the merge
-	@$(RFM) door.sh ship
+integrate: ## 2a. Merge your feature branch into the repo's shared integration branch and push it (rebases the race, never forces). Tree: every repo ahead of main
+	@$(RFM) integrate.sh
 
-bench: ## Run the timed dev-loop benchmark on a throwaway connector branch through the two doors (BOX=<alias>), record phases in the lap ledger, compare with the baseline. Never promotes
-	$(require_push_box)
-	@bash scripts/devloop_bench.sh
+dev-ship: ## 2b. Deploy the integration heads to BOX=<experimental alias>, recycle, live sanity once. Additive: refuses a deploy that would not contain what the box runs. Short lock, no queue, no box pick
+	@BOX='$(BOX)' $(RFM) dev_ship.sh
 
-test-docker: ## Harness jest suites in a Linux container (starts Colima if needed): seconds instead of minutes for the shell-heavy tooling suites. TESTS=<pattern>; WIDGET=<name> adds that widget's unit tests (the widget door check's runner). A local check only; promote still needs CI
+batch-ship: ## 3. Dev-ship, require live sanity and green CI on the integration heads, write ONE batch stamp, promote integration to main (framework first). BOX=<experimental alias>; DRY_RUN=1 checks only
+	@BOX='$(BOX)' DRY_RUN='$(DRY_RUN)' $(RFM) batch_ship.sh
+
+test-docker: ## Harness jest suites in a Linux container (starts Colima if needed): seconds instead of minutes. TESTS=<pattern>; WIDGET=<name> adds that widget's unit tests. A local check; promote still needs CI
 	@TESTS="$(TESTS)" TEST_DOCKER_WIDGET="$(WIDGET)" TEST_DOCKER_WIDGETS_SRC="$(WIDGETS_SRC)" bash scripts/test_docker.sh
 
-status-tree: ## One table for an agent tree: each repo's branch, head, commits ahead of main, dirty, stamp (NAME=<tree>)
+status-tree: ## One table for an agent tree: each repo's branch, head, commits ahead of main, dirty (NAME=<tree>)
 	@test -n "$(NAME)" || { echo "usage: make status-tree NAME=<tree>"; exit 2; }
 	@bash scripts/run_from_main.sh agent_tree.sh status "$(NAME)"
-
-stamp-tree: ## One live run on BOX that stamps every repo in the tree that is ahead of main (NAME=<tree> BOX=<alias>)
-	@test -n "$(NAME)" -a -n "$(BOX)" || { echo "usage: make stamp-tree NAME=<tree> BOX=<alias>"; exit 2; }
-	@BOX='$(BOX)' bash scripts/run_from_main.sh agent_tree.sh stamp "$(NAME)"
-
-promote-tree: ## Promote every repo in the tree that is ahead of main, framework -> connector -> widgets -> root; stops at the first refusal (NAME=<tree>)
-	@test -n "$(NAME)" || { echo "usage: make promote-tree NAME=<tree>"; exit 2; }
-	@bash scripts/run_from_main.sh agent_tree.sh promote "$(NAME)"
 
 agent-tree: ## Build a complete agent tree of all 5 repos (NAME=<name> [REPOS="connector=new:fix/x ..."]); then eval "$$(bash scripts/agent_tree.sh env <name>)"
 	@test -n "$(NAME)" || { echo "usage: make agent-tree NAME=<name> [REPOS=\"repo=branch ...\"]"; exit 2; }
 	@bash scripts/run_from_main.sh agent_tree.sh create "$(NAME)" $(REPOS)
 
-promote: ## Merge BRANCH into local main of REPO, only with a VERIFIED clean live-sanity stamp for its head (REPO=<path> BRANCH=<branch>), then pushes main to its upstream (NO_PUSH=1 skips)
-	@$(LAP) promote --budget 60 -- bash $(CURDIR)/scripts/promote_main.sh
-
-box-lease: ## Take or renew the lease on an experimental box (BOX=<alias>); pushes and stamps take it too, and refuse while another agent holds it
-	@BOX='$(BOX)' bash "$(BOX_SH)" --need env,lease >/dev/null
-
-box-release: ## Release your lease on BOX=<alias> (FORCE=1 frees another holder's: owner only)
-	@test -n "$(BOX)" || { echo "Usage: make box-release BOX=<alias> [FORCE=1]"; exit 2; }
-	@bash "$(BOX_SH)" --release '$(BOX)' $(if $(FORCE),force,)
-
-box-leases: ## Who holds which box, and until when
-	@bash "$(BOX_SH)" --leases
-
-laps: ## Step timings from the lap ledger (~/.cache/fsr-laps.tsv): runs, last, median, max, budget, over-budget count
-	@bash scripts/laps.sh
+promote: ## Internal (batch-ship calls it): merge BRANCH into local main of REPO only when the batch stamp names its head and required CI is green, then push main (NO_PUSH=1 skips)
+	@bash $(CURDIR)/scripts/promote_main.sh
 
 help:
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -235,7 +213,9 @@ widget-inspect: harness-build ## Mount a widget in the running harness + measure
 # transcript and the tool calls under scratch/local-chat/. Foreground ~1-3 min with Frank.
 #   make local-chat BUNDLE=ka_c2_beacon                 (ASK and the record come from the sweep spec)
 #   make local-chat BUNDLE=ka_c2_beacon ASK="why is this malicious?" LLM=fake MODEL=<id>
-local-chat: harness-build ## Box-free chat turn: real widget + real connector + Frank + fixture bundle -> screenshot, transcript, tool calls (BUNDLE=<name> [ASK=...] [LLM=auto|frank|fake])
+BUNDLE ?= ka_c2_beacon
+export BUNDLE
+local-chat: harness-build ## LOCAL LIVE: box-free chat turn with the real widget + real connector + Frank (fake if down) + a fixture bundle -> screenshot, transcript, tool calls. `make local-chat` alone runs the default bundle ([BUNDLE=<name>] [ASK=...] [LLM=auto|frank|fake])
 	@bash $(HARNESS)/scripts/local-chat.sh
 
 BUMP ?= patch
@@ -293,7 +273,6 @@ _FWD_BOX = BOX=$(or $(RESOLVED_BOX),$(BOX))
 # through FSR_TOOL_HOME. FROM_TREE=1 runs the working-tree copies instead (for
 # developing the tooling itself; the tooling tests set it).
 RFM := bash $(CURDIR)/scripts/run_from_main.sh
-LAP := RUN_FROM_MAIN_QUIET=1 $(RFM) lap.sh
 SHIP_SH := fortisoar-widget-harness/scripts/ship.sh
 RELEASE_SH := fortisoar-widget-harness/scripts/release.sh
 
@@ -324,22 +303,6 @@ ship-verify: deploy-guard harness-build ## CANONICAL ship path: lint→typecheck
 	@echo "▶ 6/6 live-sweep (BOX=$(RESOLVED_BOX) → the box just deployed to)"
 	@WIDGET=$(WIDGET) SKIP_LIVE_SWEEP=$(SKIP_LIVE_SWEEP) BOX=$(RESOLVED_BOX) $(RFM) ship-verify-sweep.sh
 
-widget-push: export VIA_WIDGET_PUSH := 1
-# One widget proves only itself: lease the box per widget, so another agent holding the box for other
-# code (or another widget) never makes this push wait. Only a second push of the SAME widget conflicts.
-widget-push: export FSR_LEASE_SCOPE = $(WIDGET)
-widget-push: harness-build ## FAST dev deploy (~1-2 min): angular lint + unit -> deploy ONE widget to a box. No e2e/introspect/sweep (that is ship-verify, for releases). Box-only, agent-allowed (no CONFIRM_DEPLOY). WIDGET=, BOX=<alias>, BUMP=patch to bump (default: no bump)
-	@if [ -z "$(WIDGET)" ]; then echo "Usage: make widget-push WIDGET=<name> BOX=<alias> [BUMP=patch]"; exit 2; fi
-	$(require_push_box)
-	@$(LAP) lint -- bash -c 'cd $(HARNESS) && WIDGETS_SRC=$(WIDGETS_SRC) node scripts/lint-angular.js $(WIDGET)'
-	@$(LAP) unit -- $(RFM) unit-pass-cache.sh $(WIDGETS_SRC) $(WIDGET) -- $(RFM) widget_unit.sh $(WIDGETS_SRC) $(WIDGET)
-	@cd $(HARNESS) && FSR_ENV_FILE=$(BOX_ENV) PORT=$(DEV_PORT) WIDGETS_SRC=$(WIDGETS_SRC) \
-	    $(LAP) deploy --budget 90 -- $(RFM) $(SHIP_SH) $(WIDGET) $(if $(filter command line,$(origin BUMP)),$(if $(filter-out none,$(BUMP)),--bump $(BUMP),),)
-	@echo "✓ widget-push: $(WIDGET) deployed to BOX=$(RESOLVED_BOX)"
-	@# Live sanity on the box just deployed to, scoped to this widget (SKIP_LIVE_SANITY=1 opts out, loudly).
-	@BOX="$(RESOLVED_BOX)" WIDGETS="$(WIDGET)" WIDGETS_SRC="$(WIDGETS_SRC)" CONN_REPO="$(CONN_REPO)" \
-	  LIVE_SANITY_STAMP_REPOS="$(WIDGETS_SRC)/$(WIDGET)" $(LAP) "live sanity" -- $(RFM) live-sanity.sh
-
 # The stable-box path: the ONLY way code reaches a stable (customer demo) box. Build
 # the promoted mains and install them through the FortiSOAR Import Wizard, over REST.
 # No ssh, no rsync, no PyPI for the framework (it is bundled in the connector). Every
@@ -349,30 +312,20 @@ widget-push: harness-build ## FAST dev deploy (~1-2 min): angular lint + unit ->
 release-check: ## BATCH GATE before make stable: the full connector suite (container), the framework suites and green CI on every main; records the heads, which make stable requires
 	@$(RFM) release_check.sh run
 
-stable: ## THE stable-box path (BOX=<alias>, required): build the promoted mains and install them through the Import Wizard (REST: no ssh, no PyPI). Prints EVERY blocker with its one command; BUMP=patch bumps conflicting repos through make ship and re-proves stale stamps itself. ARGS=--build-only | --force
-	@BOX='$(BOX)' ARGS='$(ARGS)' BUMP='$(if $(filter command line environment override,$(origin BUMP)),$(BUMP),)' $(RFM) stable.sh
-
-push: harness-build ## IDEMPOTENT deploy of working trees to a box: connector+framework + CHANGED widgets. BOX=<alias> WIDGETS=auto|all|list CONNECTOR=1|0 DRY_RUN=1 (no gates; that is loop/ship-verify)
-	$(require_push_box)
-	@BOX="$(RESOLVED_BOX)" WIDGETS="$(WIDGETS)" CONNECTOR="$(CONNECTOR)" \
-	    DRY_RUN="$(DRY_RUN)" DEV_PORT="$(DEV_PORT)" CONN_REPO="$(CONN_REPO)" $(RFM) push.sh
+stable: ## THE stable-box path (BOX=<alias>, required): build the promoted mains and install them through the Import Wizard (REST: no ssh, no PyPI). Prints EVERY blocker with its one command. ARGS=--build-only | --force
+	@BOX='$(BOX)' ARGS='$(ARGS)' $(RFM) stable.sh
 
 release: deploy-guard harness-build ## GitHub release for one widget: bump info.json -> commit -> push main -> tag v<new> (the tag fires the widget's release.yml). WIDGET=, BUMP=patch
 	@if [ -z "$(WIDGET)" ]; then echo "Usage: make release WIDGET=<name> [BUMP=patch]"; exit 2; fi
 	cd $(HARNESS) && WIDGETS_SRC=$(WIDGETS_SRC) $(RFM) $(RELEASE_SH) $(WIDGET) $(BUMP)
 
-# The dev loop, doctor and session-health live in the connector repo (it owns the
-# Python venv with pyfsr); these forward so either repo is a fine place to type them.
-loop: ## THE dev command: local tests + Frank agent smoke -> copy working trees to the box -> ~35s live smoke (see conn_main scripts/loop.sh)
-	$(require_push_box)
-	@$(MAKE) --no-print-directory -C $(CONN_REPO) loop $(_FWD_BOX)
-
-doctor: ## Preflight: is anything about to make a test result lie? Also warns on lap steps over budget and docs naming missing targets/paths/variables. (LOCAL=1 no box, RELEASE=1 strict, SANITY=1 adds the ~1-2 min live sanity pass: re-check a box without pushing; STAMP=<repo dir>[:<dir>] also stamps those checkouts for make promote)
+# doctor and session-health live in the connector repo (it owns the Python venv with pyfsr); these forward so either repo is a fine place to type them.
+doctor: ## Preflight: is anything about to make a test result lie? Also warns on docs naming missing targets/paths/variables. (LOCAL=1 no box, RELEASE=1 strict, SANITY=1 adds the ~1-2 min live sanity pass: re-check a box without pushing; STAMP=<repo dir>[:<dir>] also stamps those checkouts)
 	$(if $(LOCAL),,$(require_box))
 	@$(RFM) hooks_central.sh check
 	@python3 scripts/drift_check.py --connector "$(CONN_REPO)" --framework "$(FW_REPO)"
 	@$(MAKE) --no-print-directory -C $(CONN_REPO) doctor $(_FWD_BOX)
-	@$(if $(SANITY),$(if $(LOCAL),echo "doctor: SANITY=1 needs a box (drop LOCAL=1)"; exit 2,BOX="$(RESOLVED_BOX)" CONN_REPO="$(CONN_REPO)" WIDGETS="$(WIDGETS)" WIDGETS_SRC="$(WIDGETS_SRC_GIVEN)" LIVE_SANITY_STAMP_REPOS="$(STAMP)" $(LAP) stamp --budget 120 -- $(RFM) live-sanity.sh),true)
+	@$(if $(SANITY),$(if $(LOCAL),echo "doctor: SANITY=1 needs a box (drop LOCAL=1)"; exit 2,BOX="$(RESOLVED_BOX)" CONN_REPO="$(CONN_REPO)" WIDGETS="$(WIDGETS)" WIDGETS_SRC="$(WIDGETS_SRC_GIVEN)" LIVE_SANITY_STAMP_REPOS="$(STAMP)" $(RFM) live-sanity.sh),true)
 
 session-health: ## Which chat tools fail, with inputs/outputs, classed model/remote/guard/env/tool_bug + recovered vs stuck (LIMIT=30 OUT=report.md SOURCE=local)
 	$(if $(filter local,$(SOURCE)),,$(require_box))

@@ -48,9 +48,8 @@ test("a red container run is red: no silent host rerun that could hide it", () =
   expect(calls()).not.toMatch(/test-unit/);
 });
 
-test("the ship paths call it: widget-push and ship-verify no longer run jest on the host", () => {
+test("ship-verify runs the widget jest through it, not on the host", () => {
   const mk = fs.readFileSync(path.join(ROOT, "Makefile"), "utf8");
-  expect(mk).toMatch(/unit-pass-cache\.sh \$\(WIDGETS_SRC\) \$\(WIDGET\) -- \$\(RFM\) widget_unit\.sh/);
   expect(mk).toMatch(/\$\(RFM\) widget_unit\.sh \$\(WIDGETS_SRC\) \$\(WIDGET\)\n\t@echo "▶ 3\/6/);
   expect(mk).not.toMatch(/--no-print-directory test-unit WIDGET=\$\(WIDGET\)/);
 });

@@ -15,16 +15,16 @@ RULES = [
     # Only RUNNING one: bash/sh/python <path>, ./<path>, or a path at a command start.
     (re.compile(r"(^\s*|[;&|(]\s*|(^|[\s;&|(])(bash|sh|zsh|python3?|exec)\s+(-\S+\s+)*)(\S*/)?(promote|promote_main|stable_install|stable|deploy|deploy_chain|dev_push|ship_dev)\.(sh|py)\b"),
      "call the make front door, not the script: make promote REPO=<repo> BRANCH=<branch>, make stable BOX=<alias>, "
-     "make dev-push / ship-dev / loop BOX=<alias> (connector), make widget-push WIDGET=<w> BOX=<alias>"),
+     "make dev-ship BOX=<alias> (integration heads only), make batch-ship BOX=<alias>"),
     (re.compile(r"\bgit\s+push\b[^;&|]*?(\s|:)(refs/heads/)?main(\s|$|;|&|\|)"),
      "main moves only through make promote REPO=<repo> BRANCH=<branch> (it checks the stamp and CI, then pushes)"),
     (re.compile(r"--no-verify\b"),
      "do not skip git hooks. Fix what the hook refuses; for a slow connector push, the pre-push already leaves shell-heavy tests to CI"),
     (re.compile(r"(^|[\s;&|(])(SKIP_TESTS|ALLOW_UNVERIFIED)=1\b"),
-     "these bypass a gate. Run the gate (make promote waits for CI; make stamp-tree NAME=<tree> BOX=<alias> stamps)"),
+     "these bypass a gate. Run the gate (make batch-ship BOX=<alias> checks CI, stamps the batch and promotes)"),
     (re.compile(r"(\b(for|while|until)\b[^\n]*\bmake\s+(promote|stable)\b)|(\bset\s+--[^\n]*\bmake\s+(promote|stable)\b)", re.S),
      "never loop over make promote / stable in the shell (zsh does not split $var into words: REPO and BRANCH arrived empty). "
-     "Use make promote-tree NAME=<tree>, or one make promote per repo"),
+     "Use make batch-ship BOX=<alias>, which promotes every repo in order"),
 ]
 
 

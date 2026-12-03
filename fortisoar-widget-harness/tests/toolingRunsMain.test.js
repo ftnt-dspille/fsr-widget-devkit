@@ -15,15 +15,14 @@ const ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example
 delete ENV.FROM_TREE; delete ENV.CLAUDECODE; delete ENV.BOX; delete ENV.CONN_REPO; delete ENV.FSR_FRAMEWORK_REPO;
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), "utf8");
 
-const SCRIPTS = ["live-sanity.sh", "push.sh", "stable.sh", "ship-verify-sweep.sh", "lap.sh", "unit-pass-cache.sh",
+const SCRIPTS = ["live-sanity.sh", "stable.sh", "ship-verify-sweep.sh",
   "hooks_central.sh", "fortisoar-widget-harness/scripts/ship.sh", "fortisoar-widget-harness/scripts/release.sh"];
 
 describe("Makefile routing", () => {
   const mk = read("Makefile");
   test("every tool is invoked through run_from_main.sh, never directly from the tree", () => {
     expect(mk).toMatch(/^RFM := bash \$\(CURDIR\)\/scripts\/run_from_main\.sh$/m);
-    expect(mk).toMatch(/^LAP := .*\$\(RFM\) lap\.sh$/m);
-    for (const s of ["live-sanity.sh", "push.sh", "stable.sh", "ship-verify-sweep.sh", "unit-pass-cache.sh"])
+    for (const s of ["live-sanity.sh", "stable.sh", "ship-verify-sweep.sh", "check.sh", "integrate.sh", "dev_ship.sh", "batch_ship.sh"])
       expect(mk).toMatch(new RegExp(`\\$\\(RFM\\) ${s.replace(".", "\\.")}`));
     expect(mk).toMatch(/\$\(RFM\) hooks_central\.sh check/);
     expect(mk).toMatch(/^SHIP_SH := fortisoar-widget-harness\/scripts\/ship\.sh$/m);
@@ -31,7 +30,7 @@ describe("Makefile routing", () => {
     expect(mk).toMatch(/\$\(RFM\) \$\(SHIP_SH\)/);
     expect(mk).toMatch(/\$\(RFM\) \$\(RELEASE_SH\)/);
     const direct = mk.split("\n").filter((l) => !l.trim().startsWith("#") &&
-      /(bash |\s|\/)(scripts\/(lap|live-sanity|push|stable|ship-verify-sweep|unit-pass-cache|hooks_central)\.sh|(scripts|\$\(HARNESS\)\/scripts)\/(ship|release)\.sh)/.test(l) && !/run_from_main|^(SHIP|RELEASE)_SH :=/.test(l));
+      /(bash |\s|\/)(scripts\/(live-sanity|stable|ship-verify-sweep|hooks_central)\.sh|(scripts|\$\(HARNESS\)\/scripts)\/(ship|release)\.sh)/.test(l) && !/run_from_main|^(SHIP|RELEASE)_SH :=/.test(l));
     expect(direct).toEqual([]);
   });
 });
@@ -39,7 +38,7 @@ describe("Makefile routing", () => {
 describe("FSR_TOOL_HOME", () => {
   test.each(SCRIPTS)("%s takes its home from FSR_TOOL_HOME", (s) => {
     const rel = s.includes("/") ? s : path.join("scripts", s);
-    if (s === "ship-verify-sweep.sh" || s === "lap.sh") return;  // no path dependence: they use cwd only
+    if (s === "ship-verify-sweep.sh") return;  // no path dependence: they use cwd only
     expect(read(rel)).toMatch(/FSR_TOOL_HOME/);
   });
 });
@@ -60,7 +59,7 @@ beforeEach(() => {
     'resolve_box() { echo "BOX-SH-FOUND-VIA-TOOL-HOME"; BOX_ROLE=experimental; BOX_ENV=/dev/null; return "${FAKE_BOX_RC:-0}"; }\n');
   fs.writeFileSync(path.join(repo, "scripts", "repo_paths.sh"), `case "$1" in conn) echo ${conn};; *) echo ${T}/fw;; esac\n`);
   fs.copyFileSync(path.join(ROOT, "scripts", "run_from_main.sh"), path.join(repo, "scripts", "run_from_main.sh"));
-  for (const s of ["live-sanity.sh", "push.sh", "stable.sh"]) fs.writeFileSync(path.join(repo, "scripts", s), real(s));
+  for (const s of ["live-sanity.sh", "stable.sh"]) fs.writeFileSync(path.join(repo, "scripts", s), real(s));
   g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-q", "-m", "main");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", path.join(T, "remote.git")], { env: ENV });
   g("remote", "add", "origin", path.join(T, "remote.git")); g("push", "-q", "-u", "origin", "main");
@@ -71,7 +70,7 @@ afterEach(() => fs.rmSync(T, { recursive: true, force: true }));
 const run = (script, env = {}, args = []) => spawnSync("bash", [path.join(repo, "scripts", "run_from_main.sh"), script, ...args],
   { env: { ...ENV, BOX: "x", ...env }, encoding: "utf8", cwd: repo });
 
-test.each(["live-sanity.sh", "push.sh", "stable.sh"])("%s run from main's temp copy finds the connector through FSR_TOOL_HOME", (s) => {
+test.each(["live-sanity.sh", "stable.sh"])("%s run from main's temp copy finds the connector through FSR_TOOL_HOME", (s) => {
   const r = run(s, { FAKE_BOX_RC: "2" });
   expect(r.stdout).toContain("BOX-SH-FOUND-VIA-TOOL-HOME");
   expect(r.stderr).toContain(`${s}: from origin/main`);
