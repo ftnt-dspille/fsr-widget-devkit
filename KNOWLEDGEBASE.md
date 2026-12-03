@@ -1008,6 +1008,11 @@ AngularJS directives the platform provides for widget templates (`cs-markdown-ed
 > **Full reference:** [`docs/kb/directives-catalog.md`](fortisoar-widget-harness/docs/kb/directives-catalog.md)
 ## 10. Filters
 
+**The filter builder saves a condition the moment it is added, even with no value picked.** It is
+stored as `{"field": "severity", "operator": "eq", "value": ""}` and, sent as is, matches nothing: a
+count widget shows 0 and reads as "no records". Drop conditions with no value before querying (an
+`isnull` test needs none) and drop a group left empty.
+
 Filter | Usage | Result
 ---|---|---
 Default Angular filters | `{{ x \| uppercase }}`, `date`, `currency`, `number`, `limitTo`, `orderBy`, `filter` | Stock AngularJS behavior
@@ -1071,6 +1076,20 @@ Read the attribute's `formType` (`picklist` / `lookup`) from module metadata and
 take the display field from the target module's `displayName` template
 (`"{{ name }}"`); don't guess from the field name. (c3charts 1.3.6
 `chartService.groupFieldKinds` -- the Stack Series By = Device chart never drew.)
+
+**A group-by returns only its first 30 groups unless the URL carries `$limit`.** No error, no
+flag: a field with 43 distinct values summed to 31 of 44 records. Post to
+`/api/query/<module>?$limit=5000` (in the URL; a `limit` in the body does not lift it). Results
+are still cut at 5000 groups. (Found by a toolkit-only agent building a top-N widget, verified live
+on 8.0.1.)
+
+**Two metadata shapes, and a picklist test written for the wrong one fails silently.** REST
+metadata (`model_metadatas`) says `type: "picklists"` and `formType: "picklist"`. The fields an edit
+modal gets from `Entity` (`loadFields()`, `getFormFieldsArray()`) say `type: "picklist"` (singular)
+with no `formType`. A widget that tested `f.formType === "picklist" || f.type === "picklists"` on
+Entity fields saved every picklist as plain text, and every saved setting then sent a bare-name
+group-by (HTTP 400). Accept all spellings, and prefer deciding at query time over storing a flag in
+the saved config: a flag hides behind the defaults and breaks only once someone saves settings.
 
 ### 11.2 `PagedCollection` -- grids & card lists
 
@@ -1766,6 +1785,11 @@ $http.get('widgets/installed/myWidget-1.0.0/widgetAssets/country.geojson')
 
 ## 23. Internationalisation (7.5.0+)
 
+The platform requests `widgetAssets/locales/en.json` for **every** widget, translated or not.
+Without the file it is served the app shell (HTML) and the console logs `The "<widget>" file for the
+"en" language contains invalid JSON` on every load. Ship a minimal one even for an untranslated
+widget: `{"<widgetName>": {"TITLE": "..."}}`.
+
 The translation helper `widgetUtility.service.js` ships in every localized widget. Copy it verbatim:
 
 ```
@@ -1843,6 +1867,10 @@ Wizard installs it live. `pyfsr.widget_dev.to_published_form` does the conversio
 `createUser` / `modifyUser` person records.
 
 ### Re-importing a pack re-points the dashboard; the widget version number may bump OR be replaced in place
+
+Seen on 8.0.1: with versions 1.0.1 and 1.0.2 of one widget installed, a dashboard tile typed
+`<name>-1.0.1` loaded only the 1.0.2 scripts (by the page's resource list). Do not assume an old
+placement runs old code; test the newest installed version.
 
 Re-importing a pack whose widgets already exist on the box re-points the imported dashboard's widget
 references on its own, but the version numbering depends on what the box already carries: a pack
