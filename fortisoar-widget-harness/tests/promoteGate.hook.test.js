@@ -1,7 +1,7 @@
 "use strict";
 // R1: a feature branch reaches main only after live confirmation (TESTING.md,
 // "Guardrails"). Two layers, both exercised here against a throwaway git repo
-// and a fake stamp dir (FSR_LIVE_SANITY_DIR):
+// and a fake batch-stamp dir (FSR_BATCH_DIR):
 //   - make promote (scripts/promote.sh): the one front door; needs a VERIFIED,
 //     clean stamp for the branch head.
 //   - scripts/githooks/reference-transaction: refuses every other update of main

@@ -81,27 +81,13 @@ test("a branch without required-checks is not gated", () => {
   expect(fs.existsSync(path.join(S.tmp, "gh.log"))).toBe(false);
 });
 
-test("the CI wait is its own ledger line, not promote's time", () => {
-  const n = path.join(S.tmp, "polls2"); const led = path.join(S.tmp, "laps.tsv");
-  fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh
-c=$(cat "${n}" 2>/dev/null || echo 0); c=$((c+1)); echo $c > "${n}"
-if [ $c -lt 2 ]; then printf 'test (bundled framework)\\tin_progress\\t\\n'; else printf 'test (bundled framework)\\tcompleted\\tsuccess\\n'; fi
-`, { mode: 0o755 });
-  stamp(sha("feat/x"), {});
-  const r = promote({ NO_PUSH: "1", PATH: `${bin}:${process.env.PATH}`, PROMOTE_CI_WAIT: "60", PROMOTE_CI_POLL: "1", FSR_LAP_LEDGER: led });
-  expect(r.code).toBe(0);
-  const row = fs.readFileSync(led, "utf8").trim().split("\n").map((l) => l.split("\t")).find((x) => x[1] === "promote ci-wait");
-  expect(row).toBeDefined();
-  expect(row[4]).toBe("300");
-});
-
 test("CI is checked first, and said so: a red check on an unstamped head is reported as CI, not as a missing stamp", () => {
   fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nprintf 'test (bundled framework)\\tcompleted\\tfailure\\n'\n`, { mode: 0o755 });
   const r = promote({ NO_PUSH: "1", PATH: `${bin}:${process.env.PATH}`, PROMOTE_CI_WAIT: "0", PROMOTE_CI_POLL: "0" });
   expect(r.code).not.toBe(0);
   expect(r.out).toMatch(/checking required CI first/);
   expect(r.out).toMatch(/required CI failed/);
-  expect(r.out).not.toMatch(/no stamp/);
+  expect(r.out).not.toMatch(/no batch stamp/);
   expect(r.out.indexOf("checking required CI first")).toBeLessThan(r.out.indexOf("required CI failed"));
 });
 
@@ -110,7 +96,7 @@ test("CI green but no stamp: still refused for the stamp, after CI was checked",
   const r = promote({ NO_PUSH: "1", PATH: `${bin}:${process.env.PATH}`, PROMOTE_CI_WAIT: "0", PROMOTE_CI_POLL: "0" });
   expect(r.code).not.toBe(0);
   expect(r.out).toMatch(/CI green/);
-  expect(r.out).toMatch(/no stamp/);
+  expect(r.out).toMatch(/no batch stamp/);
 });
 
 test("no CI run at all: a pull request is opened for the branch (CI that runs only on PRs), once", () => {
@@ -208,25 +194,17 @@ if [ -f "${flag}" ]; then printf '${NAME}\\tcompleted\\t${after}\\t${URL}\\t11\\
   });
 });
 
-test("PROMOTE_SKIP_CI=1 (a per-change ship) merges on the stamp without asking GitHub for CI; without it a pending check refuses", () => {
+test("PROMOTE_CI_ONLY=1 reads CI and stops: green exits 0 with main unchanged, pending refuses, and it needs no stamp", () => {
   const before = sha("main");
-  fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho "$@" >> "${S.tmp}/gh.log"\nprintf 'test (bundled framework)\\tin_progress\\t\\n'\n`, { mode: 0o755 });
-  stamp(sha("feat/x"), {});
-  const env = { NO_PUSH: "1", PATH: `${bin}:${process.env.PATH}`, PROMOTE_CI_WAIT: "0", PROMOTE_CI_POLL: "0" };
-  const refused = promote(env);
-  expect(refused.code).not.toBe(0);
+  const env = { NO_PUSH: "1", PATH: `${bin}:${process.env.PATH}`, PROMOTE_CI_WAIT: "0", PROMOTE_CI_POLL: "0", PROMOTE_CI_ONLY: "1" };
+  fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nprintf 'test (bundled framework)\\tcompleted\\tsuccess\\n'\n`, { mode: 0o755 });
+  const green = promote(env);
+  expect(green.out).toMatch(/CI green/);
+  expect(green.out).toMatch(/PROMOTE_CI_ONLY=1, nothing merged/);
+  expect(green.code).toBe(0);
   expect(sha("main")).toBe(before);
-  const r = promote({ ...env, PROMOTE_SKIP_CI: "1" });
-  expect(r.out).toMatch(/required-CI wait skipped/);
-  expect(r.code).toBe(0);
-  expect(sha("main")).toBe(sha("feat/x"));
-});
-
-test("PROMOTE_SKIP_CI=1 does not bypass the box stamp: no stamp is still refused", () => {
-  const before = sha("main");
   fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nprintf 'test (bundled framework)\\tin_progress\\t\\n'\n`, { mode: 0o755 });
-  const r = promote({ NO_PUSH: "1", PATH: `${bin}:${process.env.PATH}`, PROMOTE_SKIP_CI: "1" });
-  expect(r.code).not.toBe(0);
-  expect(r.out).toMatch(/no stamp/);
-  expect(sha("main")).toBe(before);
+  const pending = promote(env);
+  expect(pending.code).not.toBe(0);
+  expect(pending.out).toMatch(/not finished/);
 });

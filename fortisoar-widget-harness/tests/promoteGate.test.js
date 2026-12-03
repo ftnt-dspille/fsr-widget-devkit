@@ -1,7 +1,7 @@
 "use strict";
 // R1: a feature branch reaches main only after live confirmation (TESTING.md,
 // "Guardrails"). Two layers, both exercised here against a throwaway git repo
-// and a fake stamp dir (FSR_LIVE_SANITY_DIR):
+// and a fake batch-stamp dir (FSR_BATCH_DIR):
 //   - make promote (scripts/promote.sh): the one front door; needs a VERIFIED,
 //     clean stamp for the branch head.
 //   - scripts/githooks/reference-transaction: refuses every other update of main
@@ -20,14 +20,14 @@ describe("make promote", () => {
     const before = sha("main");
     const r = promote({ CLAUDECODE: "1" });
     expect(r.code).not.toBe(0);
-    expect(r.out).toMatch(/refusing: no stamp/);
+    expect(r.out).toMatch(/refusing: no batch stamp/);
     expect(sha("main")).toBe(before);
   });
 
   test.each([
     ["PARTIAL", { verdict: "PARTIAL" }, /verdict is 'PARTIAL'/],
     ["FAIL", { verdict: "FAIL" }, /verdict is 'FAIL'/],
-    ["dirty VERIFIED", { dirty: true }, /dirty tree/],
+    ["a stamp that names other heads", { heads: ["0".repeat(40)] }, /does not name/],
   ])("refuses a %s stamp; main unchanged", (_n, fields, msg) => {
     const before = sha("main");
     stamp(sha("feat/x"), fields);
@@ -37,7 +37,7 @@ describe("make promote", () => {
     expect(sha("main")).toBe(before);
   });
 
-  test("a stamp for some other commit does not count", () => {
+  test("a batch stamp for some other commit does not count", () => {
     stamp(sha("main"), {});
     const r = promote({ CLAUDECODE: "1" });
     expect(r.code).not.toBe(0);

@@ -7,17 +7,12 @@
 # else the shared checkout. Ambiguous (inside a worktree of another repo): refuses
 # and asks for a path.
 #
-# Merge a feature branch into LOCAL main only after live confirmation: a
-# VERIFIED, clean live-sanity stamp for the branch head sha (written by
-# a push target, or `make doctor BOX=<box> SANITY=1 STAMP=<repo dir>`):
+# Merge a branch (in practice `integration`, from make batch-ship) into LOCAL main only after the
+# BATCH STAMP names its head: one stamp per batch, written by scripts/batch_ship.sh once the integration
+# heads were deployed to an experimental box, passed live sanity (VERIFIED) and were green in CI:
 #
-#   ${FSR_LIVE_SANITY_DIR:-~/.cache/fsr-live-sanity}/<repo>/<sha>.json
-#   { repo, path, branch, sha, dirty, box, verdict, checks, timestamp }
-#
-# <repo> is the basename of the main checkout (a worktree resolves to it).
-# Tree rule (kept simple): a stamp for a DIFFERENT sha also proves the branch
-# head when its commit has the identical tree (same content, e.g. a re-commit
-# or an amend of the message). Nothing else is inferred.
+#   ${FSR_BATCH_DIR:-~/.cache/fsr-batch}/stamp.json
+#   { box, verdict: "VERIFIED", heads: [<sha>, ...], timestamp }
 #
 # Merge: fast-forward when main is an ancestor of the branch, else a merge commit
 # built in a temporary worktree (authored as the configured git user). main is
@@ -39,16 +34,14 @@
 # (never main, never --force) so CI starts; re-run promote when it is done. Only
 # listed checks count: a continue-on-error job reports "failure" as a check-run.
 #
-# PROMOTE_SKIP_CI=1 (the door's per-change ship) skips the CI gate above: the proof is the door's scoped tests and the box
-# stamp, and the full suites plus green CI are checked at the batch point (make release-check, which make stable requires).
 # ALLOW_UNVERIFIED=1 skips the stamp check; human only, refused under Claude Code.
-# CLASSIFY_ONLY=1 prints the shipped/tooling classification and exits.
+# PROMOTE_CI_ONLY=1 runs the CI gate and stops (batch-ship reads CI before it writes the stamp).
 # PROMOTE_CI_DEFER / PROMOTE_CI_RERUN (comma or newline list of required-check names), for a framework+connector
 # ship whose connector leg clones framework main and so is red until the framework lands: in a DRY RUN a listed check
 # that FAILED is tolerated and reported (never tolerated in a real run); in a real run a listed check that failed is
 # re-run ONCE (gh run rerun --failed, run id from the check-run's details_url) and polled within the wait window,
 # and a second failure refuses as usual.
-# PROMOTE_DRY_RUN=1 runs every check (classification, CI, stamp) and stops before the merge.
+# PROMOTE_DRY_RUN=1 runs every check (CI, batch stamp) and stops before the merge.
 # The reference-transaction hook (scripts/githooks) refuses any other update of
 # main under Claude Code; this script hands it a one-shot allow file.
 set -euo pipefail
@@ -147,106 +140,14 @@ rollback_main() {
 
 if g merge-base --is-ancestor "$head" "$old"; then echo "promote: $BRANCH ($head) is already in $MAIN."; push_main; exit 0; fi
 
-# --- classify: tooling-only or shipped -----------------------------------------
-# .github/tooling-paths (globs, one per line, # comments) lists paths whose
-# proof is CI alone, with no box stamp. It is read from MAIN (the upstream main,
-# else local main), never from the branch, so a branch cannot widen it for
-# itself. Every path in the diff from the merge base counts, both sides of a
-# rename or copy, deletes included; one path off the list makes it shipped.
-policy_ref="$(g rev-parse -q --verify "refs/remotes/$(g rev-parse --abbrev-ref "$MAIN@{upstream}" 2>/dev/null || echo none)" 2>/dev/null || echo "$old")"
-# "shipped" means "changes what is installed on a box". For a repo with `ship`
-# lines in .github/package-inputs (root main's copy: the ONE definition, also read
-# by the connector's stable_guard.py) a path counts as shipped only when it is under
-# one of them; everything else (dev scripts, tests, Makefile, docs) is tooling and
-# its proof is CI. .github/ is always shipped: it is the policy itself. A repo with
-# no `ship` line keeps the older rule: every path must be on tooling-paths.
-tool_file() {  # tool_file <repo-relative path> -> contents, from root main (or the tree under FROM_TREE=1)
-  local rel="$1" home="${FSR_TOOL_HOME:-}" rem
-  if [ -z "$home" ]; then home="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; fi
-  if [ "${FROM_TREE:-}" = 1 ] || [ -z "${FSR_TOOL_HOME:-}" ]; then cat "$home/$rel" 2>/dev/null; return; fi
-  rem="$(git -C "$home" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; rem="${rem:-origin}"
-  git -C "$home" show "refs/remotes/$rem/main:$rel" 2>/dev/null
-}
-package_inputs() {  # package_inputs <repo name> -> `ship` paths, one per line
-  tool_file .github/package-inputs | sed 's/#.*//' | awk -v r="$1" '$1==r && $2=="ship" {print $3}'
-}
-is_package_input() {  # is_package_input <path> <inputs...>
-  local p="$1" i; shift
-  case "$p" in .github/*) return 0 ;; esac
-  for i in "$@"; do
-    [ "$i" = . ] && return 0
-    [[ "$p" == "$i" || "$p" == "$i"/* ]] && return 0
-  done
-  return 1
-}
-# A path under a `ship` glob is still tooling when main's .github/tooling-paths
-# lists it: the ship lines are coarse (the framework ships the whole fsr_playbooks
-# tree), and dev-only files in there -- tests and the offline sim fixtures -- do
-# not change what a box runs, so their proof is CI, not a box stamp. .github/ is
-# never overridden: the policy itself is always shipped.
-matches_tooling() {  # matches_tooling <path>: path matches a main tooling-paths glob
-  local p="$1" glob
-  case "$p" in .github/*) return 1 ;; esac
-  [ -n "$tooling_globs" ] || return 1
-  while IFS= read -r glob; do [ -n "$glob" ] && [[ "$p" == $glob ]] && return 0; done <<< "$tooling_globs"
-  return 1
-}
-pkg_inputs="$(package_inputs "$name" || true)"
-# The connector's main checkout is the bare-repo worktree "fsr-playbook-builder", but package-inputs names
-# it conn_main (the name its stable guard and its path use): same repo, one set of lines.
-[ -n "$pkg_inputs" ] || [ "$name" != fsr-playbook-builder ] || pkg_inputs="$(package_inputs conn_main || true)"
-CLASS=shipped; class_why=""
-tooling_globs="$(g show "$policy_ref:.github/tooling-paths" 2>/dev/null | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)"
-if [ -n "$pkg_inputs" ]; then
-  mb="$(g merge-base "$old" "$head")"
-  off=""; n=0
-  read -r -a _in <<< "$(printf '%s ' $pkg_inputs)"
-  while IFS=$'\t' read -r st p1 p2; do
-    [ -n "$st" ] || continue
-    for p in "$p1" ${p2:+"$p2"}; do
-      n=$((n+1))
-      if is_package_input "$p" "${_in[@]}" && ! matches_tooling "$p"; then off="$off $p"; fi
-    done
-  done < <(g diff --name-status -M "$mb" "$head")
-  if [ "$n" -gt 0 ] && [ -z "$off" ]; then
-    CLASS=tooling; class_why="all $n path(s) are tooling: on main's .github/tooling-paths, or outside $name's package inputs (${_in[*]})"
-  else
-    class_why="package input path(s):${off:- (empty diff)}"
-  fi
-elif [ -n "$tooling_globs" ]; then
-  mb="$(g merge-base "$old" "$head")"
-  off=""; n=0
-  while IFS=$'\t' read -r st p1 p2; do
-    [ -n "$st" ] || continue
-    for p in "$p1" ${p2:+"$p2"}; do
-      n=$((n+1)); hit=""
-      while IFS= read -r glob; do [[ "$p" == $glob ]] && { hit=1; break; }; done <<< "$tooling_globs"
-      [ -n "$hit" ] || off="$off $p"
-    done
-  done < <(g diff --name-status -M "$mb" "$head")
-  if [ "$n" -gt 0 ] && [ -z "$off" ]; then
-    CLASS=tooling; class_why="all $n path(s) are on main's .github/tooling-paths"
-  else
-    class_why="shipped path(s):${off:- (empty diff)}"
-  fi
-else
-  class_why="main has no .github/tooling-paths"
-fi
-echo "promote: classified $CLASS ($class_why)"
-[ "${CLASSIFY_ONLY:-}" = 1 ] && { echo "promote: CLASSIFY_ONLY=1, nothing merged"; exit 0; }
-
 # --- CI gate (first) ----------------------------------------------------------
 # CI comes BEFORE the stamp check: a required check that goes red on the branch
 # head (the connector's 'test (bundled framework)' leg, which a local run does
 # not mirror) used to surface only after the live proof was already spent.
 ci_gate() {
   local req up remote url slug runs missing="" bad="" name st co src="$head"
-  # A tooling-only promote has no box stamp, so its CI list comes from main
-  # (a branch could otherwise delete the checks that are its only proof).
-  [ "$CLASS" = tooling ] && src="$policy_ref"
   req="$(g show "$src:.github/required-checks" 2>/dev/null | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)"
   if [ -z "$req" ]; then
-    [ "$CLASS" = tooling ] && die "refusing: tooling-only needs CI, and main lists no .github/required-checks"
     return 0
   fi
   echo "promote: checking required CI first (before the stamp and merge checks): $(printf '%s' "$req" | paste -sd, -) on ${head:0:9}; waits for it to finish if it is still running"
@@ -329,55 +230,32 @@ ci_gate() {
     [ -n "$said" ] || { echo "promote: waiting for CI on ${head:0:9}:$missing (up to ${wait_s}s)"; said=1; }
     sleep "$poll"
   done
-  # The wait is CI's time, not promote's: its own ledger line (300s budget).
-  if (( SECONDS - wait_t0 > 0 )) && [ -n "$said" ]; then
-    local ws=$((SECONDS - wait_t0)) wb="${PROMOTE_CI_WAIT_BUDGET:-300}" led="${FSR_LAP_LEDGER:-$HOME/.cache/fsr-laps.tsv}"
-    (( ws > wb )) && echo "lap: WARNING promote ci-wait took ${ws}s, budget ${wb}s (a CI problem, not promote's)" >&2
-    [ -n "${LAP_EXCLUDE_FILE:-}" ] && echo "$ws" >> "$LAP_EXCLUDE_FILE"   # off the enclosing promote lap
-    mkdir -p "$(dirname "$led")" 2>/dev/null
-    printf '%s\tpromote ci-wait\t%s\t0\t%s\t%s\t-\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ws" "$wb" "$(basename "$REPO")" >> "$led" 2>/dev/null || true
-    echo "promote: waited ${ws}s for CI"
-  fi
   [ -z "$deferred" ] || echo "promote: deferred:$deferred failed on ${head:0:9}; re-run after the framework lands (the door does this once, after the framework merge)"
   echo "promote: CI green on $head ($(printf '%s' "$req" | paste -sd, -))${deferred:+ except deferred$deferred}"
 }
-if [ "${ALLOW_UNVERIFIED:-}" = 1 ] && [ "$CLASS" != tooling ]; then echo "promote: WARNING CI gate skipped (ALLOW_UNVERIFIED=1, human)" >&2; elif [ "${PROMOTE_SKIP_CI:-}" = 1 ]; then echo "promote: required-CI wait skipped (per-change ship, set by the door; FULL=1 make ship waits). CI still runs on main after the push; make release-check waits for it on every main"
-else ci_gate; fi
+if [ "${ALLOW_UNVERIFIED:-}" = 1 ]; then echo "promote: WARNING CI gate skipped (ALLOW_UNVERIFIED=1, human)" >&2; else ci_gate; fi
+[ "${PROMOTE_CI_ONLY:-}" = 1 ] && { echo "promote: PROMOTE_CI_ONLY=1, nothing merged"; exit 0; }
 
-# --- proof --------------------------------------------------------------------
-sdir="${FSR_LIVE_SANITY_DIR:-$HOME/.cache/fsr-live-sanity}/$name"
-proof=""; why="no stamp for $head in $sdir"
-check_stamp() {  # $1 = stamp file; sets proof or why
-  local f="$1" v d s
-  v="$(jq -r '.verdict // ""' "$f" 2>/dev/null)"; d="$(jq -r '.dirty' "$f" 2>/dev/null)"; s="$(jq -r '.sha // ""' "$f" 2>/dev/null)"
-  if [ "$v" != VERIFIED ]; then why="stamp $(basename "$f") verdict is '${v:-?}', not VERIFIED"; return 1; fi
-  if [ "$d" != false ]; then why="stamp $(basename "$f") was taken on a dirty tree (what ran was not that commit)"; return 1; fi
-  proof="$f"; PROOF_SHA="$s"
-}
-PROOF_SHA=""
-if [ -f "$sdir/$head.json" ]; then check_stamp "$sdir/$head.json" || true; fi
-if [ -z "$proof" ] && [ -d "$sdir" ]; then
-  tree="$(g rev-parse "$head^{tree}")"
-  for f in "$sdir"/*.json; do
-    [ -f "$f" ] || continue
-    s="$(jq -r '.sha // ""' "$f" 2>/dev/null)"; [ -n "$s" ] && [ "$s" != "$head" ] || continue
-    t="$(g rev-parse -q --verify "$s^{tree}" 2>/dev/null)" || continue
-    [ "$t" = "$tree" ] || continue
-    keep="$why"; check_stamp "$f" && break; why="$keep"
-  done
+# --- proof: the batch stamp must name this head ------------------------------------
+stamp_file="${FSR_BATCH_DIR:-$HOME/.cache/fsr-batch}/stamp.json"
+proof=""; why="no batch stamp at $stamp_file"
+if [ -f "$stamp_file" ]; then
+  v="$(jq -r '.verdict // ""' "$stamp_file" 2>/dev/null)"
+  if [ "$v" != VERIFIED ]; then why="the batch stamp verdict is '${v:-?}', not VERIFIED"
+  elif [ "$(jq -r --arg h "$head" '(.heads // []) | index($h) // empty' "$stamp_file" 2>/dev/null)" = "" ]; then
+    why="the batch stamp does not name $head (it covers: $(jq -r '(.heads // []) | map(.[0:9]) | join(" ")' "$stamp_file" 2>/dev/null))"
+  else proof="$stamp_file"; fi
 fi
-if [ -z "$proof" ] && [ "$CLASS" = tooling ]; then
-  echo "promote: tooling-only: no box stamp needed; the proof is main's required CI on $head"
-elif [ -z "$proof" ]; then
+if [ -z "$proof" ]; then
   if [ "${ALLOW_UNVERIFIED:-}" = 1 ]; then
     echo "promote: WARNING no live proof ($why); ALLOW_UNVERIFIED=1 given by a human." >&2
   else
-    die "refusing: $why. Run a push target (widget-push / deploy / ship-dev) or make doctor BOX=<box> SANITY=1 STAMP=<repo dir> with $BRANCH checked out clean at $head, then retry."
+    die "refusing: $why. Main moves only through make batch-ship BOX=<experimental alias>, which deploys the integration heads, proves them live and writes the batch stamp."
   fi
 fi
 
 if [ "${PROMOTE_DRY_RUN:-}" = 1 ]; then
-  echo "promote: DRY RUN: $BRANCH (${head:0:9}) is ready to merge into $MAIN (CI and proof checked); nothing merged"
+  echo "promote: DRY RUN: $BRANCH (${head:0:9}) is ready to merge into $MAIN (CI and the batch stamp checked); nothing merged"
   exit 0
 fi
 
@@ -425,7 +303,6 @@ MOVED=1
 
 echo "promote: $name: merged $BRANCH ($head) into local $MAIN as $kind -> $target"
 if [ -n "$proof" ]; then
-  echo "promote: proof $(jq -r '"box=\(.box) verdict=\(.verdict) ts=\(.timestamp // .ts) sha=\(.sha)"' "$proof")"
-  [ "$PROOF_SHA" = "$head" ] || echo "promote: (stamp is for $PROOF_SHA, identical tree to $head)"
+  echo "promote: proof $(jq -r '"box=\(.box) verdict=\(.verdict) ts=\(.timestamp)"' "$proof")"
 fi
 push_main

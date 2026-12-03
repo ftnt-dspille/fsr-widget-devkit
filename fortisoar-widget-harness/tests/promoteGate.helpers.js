@@ -1,7 +1,7 @@
 "use strict";
 // Shared fixture for promoteGate.test.js (make promote) and promoteGate.hook.test.js
 // (the reference-transaction hook): split so jest runs the two halves in parallel
-// workers. Not a test file itself. A throwaway git repo plus a fake stamp dir.
+// workers. Not a test file itself. A throwaway git repo plus a fake batch-stamp dir.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -34,16 +34,14 @@ function commit(file, msg) {
   const r = git(["commit", "-q", "-m", msg]);
   expect(r.code).toBe(0);
 }
-function stamp(s, fields) {
-  const d = path.join(S.stamps, "promote-fixture");
-  fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, `${s}.json`), JSON.stringify({
-    repo: "promote-fixture", branch: "feat/x", sha: s, dirty: false, box: "box-a",
-    verdict: "VERIFIED", checks: [], timestamp: "2026-01-01T00:00:00Z", ...fields }));
+function stamp(s, fields) {   // the BATCH stamp: one file, the heads it covers
+  fs.mkdirSync(S.stamps, { recursive: true });
+  fs.writeFileSync(path.join(S.stamps, "stamp.json"), JSON.stringify({
+    box: "box-a", verdict: "VERIFIED", heads: [s], timestamp: "2026-01-01T00:00:00Z", ...fields }));
 }
 function promote(env = {}) {
   const r = spawnSync("make", ["-s", "promote", `REPO=${S.repo}`, "BRANCH=feat/x"],
-    { cwd: ROOT, env: baseEnv({ FSR_LIVE_SANITY_DIR: S.stamps, ...env }), encoding: "utf8", timeout: Number(process.env.MAKE_SPAWN_TIMEOUT_MS) || 60000 });
+    { cwd: ROOT, env: baseEnv({ FSR_BATCH_DIR: S.stamps, ...env }), encoding: "utf8", timeout: Number(process.env.MAKE_SPAWN_TIMEOUT_MS) || 60000 });
   return { code: r.status, out: `${r.stdout || ""}${r.stderr || ""}` };
 }
 

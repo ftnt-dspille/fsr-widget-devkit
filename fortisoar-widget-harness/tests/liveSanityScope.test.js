@@ -11,11 +11,11 @@ beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lss-"));
   bin = path.join(tmp, "bin"); fs.mkdirSync(bin);
   // node stands in for run.js: report the scope it was handed.
-  fs.writeFileSync(path.join(bin, "node"), '#!/bin/sh\necho "SCOPE=[$WIDGETS] LEASE=[$LIVE_SANITY_LEASE]"\necho "WSRC=[$WIDGETS_SRC] V=[$(cat "$WIDGETS_SRC/agenticAssistant/widget/info.json" 2>/dev/null)]"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "node"), '#!/bin/sh\necho "SCOPE=[$WIDGETS]"\necho "WSRC=[$WIDGETS_SRC] V=[$(cat "$WIDGETS_SRC/agenticAssistant/widget/info.json" 2>/dev/null)]"\n', { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   conn = path.join(tmp, "conn"); fs.mkdirSync(path.join(conn, "scripts"), { recursive: true });
   fs.writeFileSync(path.join(conn, "scripts", "box.sh"),
-    'resolve_box() { echo "NEED=$1 LSCOPE=[${FSR_LEASE_SCOPE:-}]"; BOX_ENV=/dev/null; BOX_LEASE="tree:t#7"; }\nbx_main_checkout() { echo "${FAKE_MAIN:-$1}"; }\n');
+    'resolve_box() { echo "NEED=$1 "; BOX_ENV=/dev/null; }\nbx_main_checkout() { echo "${FAKE_MAIN:-$1}"; }\n');
 });
 afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const widgetRepo = (name) => {
@@ -41,27 +41,10 @@ test("no stamp list, and an explicit WIDGETS, are left alone", () => {
   expect(run({ LIVE_SANITY_STAMP_REPOS: widgetRepo("a"), WIDGETS: "b" }).stdout).toMatch(/SCOPE=\[b\]/);
 });
 
-// A widget-only stamp proves only those widgets, so it leases per widget and never waits for
-// another agent holding the box for other code.
-test("a widget-only stamp leases per widget, not the whole box", () => {
-  expect(run({ LIVE_SANITY_STAMP_REPOS: widgetRepo("multiModuleCount") }).stdout).toMatch(/LSCOPE=\[multiModuleCount\]/);
-  const two = run({ LIVE_SANITY_STAMP_REPOS: `${widgetRepo("a")}:${widgetRepo("b")}` });
-  expect(two.stdout).toMatch(/LSCOPE=\[a\+b\]/);
-});
-
-test("a connector, framework or root stamp, or no stamp, leases the whole box", () => {
-  expect(run({ LIVE_SANITY_STAMP_REPOS: `${widgetRepo("a")}:${conn}` }).stdout).toMatch(/LSCOPE=\[\]/);
-  expect(run({ LIVE_SANITY_STAMP_REPOS: "" }).stdout).toMatch(/LSCOPE=\[\]/);
-});
-
-test("a scope the caller already set (widget-push) is kept", () => {
-  expect(run({ LIVE_SANITY_STAMP_REPOS: conn, FSR_LEASE_SCOPE: "w" }).stdout).toMatch(/LSCOPE=\[w\]/);
-});
-
-test("a stamp takes the box lease and hands it to the stamp writer", () => {
+test("a stamp resolves the box with the env need only: no lease is taken", () => {
   const r = run({ LIVE_SANITY_STAMP_REPOS: "" });
-  expect(r.stdout).toMatch(/NEED=env,lease/);
-  expect(r.stdout).toMatch(/LEASE=\[tree:t#7\]/);
+  expect(r.stdout).toMatch(/NEED=env /);
+  expect(r.stdout).not.toMatch(/lease/i);
 });
 
 // A shared checkout whose widget is on another session's branch: remote main has

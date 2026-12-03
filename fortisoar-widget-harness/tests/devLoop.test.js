@@ -1,0 +1,260 @@
+"use strict";
+// The dev loop: make check, make integrate, make dev-ship, make batch-ship, scripts/bump.sh.
+// ONE fixture world is built in beforeAll (five bare remotes with main and integration, an integration
+// tree of clones, a stub box.sh/dev_push.sh/ship.sh/live-sanity.sh inside the fixture repos); beforeEach
+// only resets refs and log files. Every script runs with an env built from a whitelist, never process.env.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { spawnSync, execFileSync } = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const NAMES = ["framework", "connector", "root", "agenticAssistant", "agenticAssistantMonitor"];
+let T, GITENV, BASE = {}, TREE;
+const rel = (n) => (n === "root" || n === "framework" || n === "connector" ? n : path.join("root", "widgets-src", n));
+const remote = (n) => path.join(T, "remotes", `${n}.git`);
+const seed = (n) => path.join(T, "seed", n);
+const clone = (n) => path.join(TREE, rel(n));
+const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { env: GITENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const put = (dir, f, body) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), body); };
+
+function env(extra = {}) {   // whitelist: nothing from the caller's environment leaks in
+  return { PATH: `${path.join(T, "bin")}:${process.env.PATH}`, HOME: T, TMPDIR: T, ...GITENV, FROM_TREE: "1",
+    AGENT_TREES: path.join(T, "trees"), AGENT_TREE: TREE, CONN_REPO: clone("connector"), FSR_FRAMEWORK_REPO: clone("framework"),
+    FSR_DEV_SHIP_DIR: path.join(T, "ds"), FSR_LIVE_SANITY_DIR: path.join(T, "sanity"), FSR_BATCH_DIR: path.join(T, "batch"),
+    PROMOTE_FROM_TREE: "1", PROMOTE_SKIP_HOOKS_REFRESH: "1", NO_PUSH: "1", CALLS: path.join(T, "calls.log"), ...extra };
+}
+const run = (script, args = [], extra = {}, cwd = ROOT) => {
+  const r = spawnSync("bash", [path.join(ROOT, "scripts", script), ...args], { cwd, env: env(extra), encoding: "utf8", timeout: 120000 });
+  return { code: r.status, out: `${r.stdout || ""}${r.stderr || ""}` };
+};
+const calls = () => (fs.existsSync(path.join(T, "calls.log")) ? fs.readFileSync(path.join(T, "calls.log"), "utf8").split("\n").filter(Boolean) : []);
+// advance a repo's remote integration by one commit (from the seed clone); returns the new head
+function advance(n, f = "x.txt", from = BASE[n]) {
+  git(seed(n), "checkout", "-q", "-B", `adv-${f}`, from); put(seed(n), f, `${f}\n`); git(seed(n), "add", f); git(seed(n), "commit", "-qm", `adv ${f}`);
+  const sha = git(seed(n), "rev-parse", "HEAD"); git(seed(n), "push", "-qf", "origin", `${sha}:refs/heads/integration`); return sha;
+}
+const side = (n) => { git(seed(n), "checkout", "-q", "-B", "side", BASE[n]); put(seed(n), "side.txt", "s\n"); git(seed(n), "add", "side.txt"); git(seed(n), "commit", "-qm", "side"); const s = git(seed(n), "rev-parse", "HEAD"); git(seed(n), "push", "-qf", "origin", "side"); return s; };
+const state = () => JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8"));
+
+beforeAll(() => {
+  T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "devloop-")));
+  fs.writeFileSync(path.join(T, "gitconfig"), "");
+  GITENV = { GIT_CONFIG_GLOBAL: path.join(T, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_TERMINAL_PROMPT: "0" };
+  TREE = path.join(T, "trees", "devship");
+  fs.mkdirSync(path.join(T, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(T, "bin", "docker"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const stubs = {
+    connector: { "scripts/box.sh": '#!/usr/bin/env bash\ncase "$BOX" in stab) echo "BOX=stab is a STABLE box: it takes code only through make stable" >&2; exit 2;; esac\necho "$BOX /dev/null"\n',
+      "scripts/dev_push.sh": '#!/usr/bin/env bash\necho "dev_push BOX=$BOX FSR_SRC=$FSR_SRC sanity_skipped=${SKIP_LIVE_SANITY:-}" >> "$CALLS"\n' },
+    root: { "fortisoar-widget-harness/scripts/ship.sh": '#!/usr/bin/env bash\necho "ship $1" >> "$CALLS"\n',
+      "scripts/live-sanity.sh": '#!/usr/bin/env bash\necho "sanity $BOX" >> "$CALLS"\nIFS=: read -ra D <<< "$LIVE_SANITY_STAMP_REPOS"\nfor d in "${D[@]}"; do n=$(basename "$d"); s=$(git -C "$d" rev-parse HEAD); mkdir -p "$FSR_LIVE_SANITY_DIR/$n"\n echo "{\\"verdict\\":\\"${SANITY_VERDICT:-VERIFIED}\\",\\"dirty\\":false,\\"box\\":\\"$BOX\\",\\"sha\\":\\"$s\\"}" > "$FSR_LIVE_SANITY_DIR/$n/$s.json"; done\nexit 0\n' },
+    framework: { "fsr_playbooks/x.py": "x = 1\n" },
+  };
+  for (const n of NAMES) {
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote(n)], { env: GITENV });
+    fs.mkdirSync(seed(n), { recursive: true });
+    git(seed(n), "init", "-q", "-b", "main"); put(seed(n), "README.md", `${n}\n`);
+    for (const [f, b] of Object.entries(stubs[n] || {})) put(seed(n), f, b);
+    git(seed(n), "add", "-A"); git(seed(n), "update-index", "--chmod=+x", ...Object.keys(stubs[n] || {}).filter((f) => f.endsWith(".sh")));
+    git(seed(n), "commit", "-qm", "base"); git(seed(n), "remote", "add", "origin", remote(n));
+    git(seed(n), "push", "-q", "origin", "main", "main:integration"); BASE[n] = git(seed(n), "rev-parse", "HEAD");
+  }
+  for (const n of ["framework", "connector", "root", "agenticAssistant", "agenticAssistantMonitor"]) {   // root before its widgets
+    fs.mkdirSync(path.dirname(clone(n)), { recursive: true });
+    execFileSync("git", ["clone", "-q", remote(n), clone(n)], { env: GITENV });
+  }
+  fs.writeFileSync(path.join(TREE, "agent-tree.json"), "{}\n"); fs.writeFileSync(path.join(TREE, "agent-tree.env"), "export DEVLOOP_FIXTURE=1\n");
+}, 120000);
+afterAll(() => fs.rmSync(T, { recursive: true, force: true }));
+beforeEach(() => {
+  for (const d of ["ds", "sanity", "batch"]) fs.rmSync(path.join(T, d), { recursive: true, force: true });
+  fs.rmSync(path.join(T, "calls.log"), { force: true });
+  for (const n of NAMES) {   // remote integration and main, and the tree's local main, back to the base commit
+    execFileSync("git", ["--git-dir", remote(n), "update-ref", "refs/heads/integration", BASE[n]], { env: GITENV });
+    git(clone(n), "update-ref", "refs/heads/main", BASE[n]);
+  }
+});
+
+describe("make integrate", () => {
+  let feat;
+  beforeEach(() => {   // a feature branch off main in a throwaway clone of connector
+    feat = path.join(T, "feat"); fs.rmSync(feat, { recursive: true, force: true });
+    execFileSync("git", ["clone", "-q", remote("connector"), feat], { env: GITENV });
+    git(feat, "checkout", "-q", "-b", "feat/a"); put(feat, "a.txt", "a\n"); git(feat, "add", "a.txt"); git(feat, "commit", "-qm", "a");
+  });
+  const integrate = (extra = {}) => run("integrate.sh", [], { AGENT_TREE: "", ...extra }, feat);
+  const remoteInt = () => execFileSync("git", ["--git-dir", remote("connector"), "rev-parse", "refs/heads/integration"], { env: GITENV, encoding: "utf8" }).trim();
+
+  test("merges the branch into origin/integration and pushes it; running it again pushes nothing", () => {
+    const r = integrate();
+    expect(r.code).toBe(0);
+    expect(execFileSync("git", ["--git-dir", remote("connector"), "merge-base", "--is-ancestor", git(feat, "rev-parse", "HEAD"), "refs/heads/integration"], { env: GITENV }).toString()).toBe("");
+    const after = remoteInt();
+    expect(after).not.toBe(BASE.connector);
+    expect(git(feat, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/a");   // the checkout is never touched
+    const again = integrate();
+    expect(again.out).toMatch(/already in origin\/integration/);
+    expect(remoteInt()).toBe(after);
+  });
+  test("a conflicting branch is refused with the fix, and integration is left as it was", () => {
+    advance("connector", "a.txt");   // integration changes the same file differently
+    const r = integrate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/conflicts with origin\/integration.*git merge origin\/integration/);
+    expect(remoteInt()).not.toBe(BASE.connector);   // still the advanced head, not a half merge
+    expect(git(feat, "log", "-1", "--format=%s")).toBe("a");
+  });
+  test("a lost race is fetched and retried, not forced", () => {
+    const hook = path.join(remote("connector"), "hooks", "pre-receive");
+    fs.writeFileSync(hook, `#!/bin/sh\nif [ ! -f "${T}/raced" ]; then touch "${T}/raced"; echo "race lost" >&2; exit 1; fi\n`, { mode: 0o755 });
+    try {
+      const r = integrate();
+      expect(r.out).toMatch(/lost a race or was refused; fetching and trying again/);
+      expect(r.code).toBe(0);
+      expect(remoteInt()).not.toBe(BASE.connector);
+    } finally { fs.rmSync(hook, { force: true }); fs.rmSync(path.join(T, "raced"), { force: true }); }
+  });
+  test("refuses main, a detached HEAD and uncommitted changes, and says so when integration does not exist yet", () => {
+    git(feat, "checkout", "-q", "main"); expect(integrate().out).toMatch(/is on main/);
+    git(feat, "checkout", "-q", "--detach", "feat/a"); expect(integrate().out).toMatch(/detached HEAD/);
+    git(feat, "checkout", "-q", "feat/a"); put(feat, "a.txt", "dirty\n"); expect(integrate().out).toMatch(/uncommitted changes/);
+    git(feat, "checkout", "-q", "--", "a.txt");
+    execFileSync("git", ["--git-dir", remote("connector"), "update-ref", "-d", "refs/heads/integration"], { env: GITENV });
+    expect(integrate().out).toMatch(/no integration branch yet/);
+  });
+});
+
+describe("make dev-ship", () => {
+  const ship = (extra = {}) => run("dev_ship.sh", [], { BOX: "box1", ...extra });
+  const lockGone = () => expect(fs.existsSync(path.join(T, "ds", "box1.lock"))).toBe(false);
+
+  test("BOX is required, a stable box is refused, and neither leaves a lock or a deploy behind", () => {
+    const none = run("dev_ship.sh"); expect(none.code).not.toBe(0); expect(none.out).toMatch(/BOX=<experimental alias> is required/);
+    const stable = ship({ BOX: "stab" }); expect(stable.code).not.toBe(0); expect(stable.out).toMatch(/STABLE box/);
+    expect(calls()).toEqual([]); expect(fs.existsSync(path.join(T, "ds", "stab.lock"))).toBe(false);
+  });
+  test("deploys the integration heads once (connector+framework, each widget), live sanity once, records the shas, frees the lock", () => {
+    const heads = Object.fromEntries(NAMES.map((n) => [n, advance(n)]));
+    const r = ship();
+    expect(r.code).toBe(0);
+    const c = calls();
+    expect(c.filter((x) => /^dev_push/.test(x))).toEqual([`dev_push BOX=box1 FSR_SRC=${clone("framework")} sanity_skipped=1`]);
+    expect(c.filter((x) => /^ship /.test(x)).sort()).toEqual(["ship agenticAssistant", "ship agenticAssistantMonitor"]);
+    expect(c.filter((x) => /^sanity/.test(x))).toEqual(["sanity box1"]);
+    expect(state()).toEqual({ box: "box1", ...heads });
+    expect(git(clone("connector"), "rev-parse", "HEAD")).toBe(heads.connector);   // the tree is at integration, detached
+    lockGone();
+  });
+  test("a second deploy with nothing new deploys nothing; a newer integration deploys only the repos that moved", () => {
+    for (const n of NAMES) advance(n);
+    expect(ship().code).toBe(0);
+    fs.rmSync(path.join(T, "calls.log"));
+    expect(ship().out).toMatch(/already at integration/);
+    expect(calls()).toEqual(["sanity box1"]);
+    const moved = advance("agenticAssistant", "y.txt", state().agenticAssistant);
+    fs.rmSync(path.join(T, "calls.log"));
+    expect(ship().code).toBe(0);
+    expect(calls()).toEqual(["ship agenticAssistant", "sanity box1"]);
+    expect(state().agenticAssistant).toBe(moved);
+  });
+  test("REFUSES a deploy whose integration head does not contain the sha the box already runs, deploying nothing", () => {
+    for (const n of NAMES) advance(n);
+    expect(ship().code).toBe(0);
+    const before = fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8");
+    const other = side("connector");   // the box runs work that integration never took in
+    fs.writeFileSync(path.join(T, "ds", "box1.json"), JSON.stringify({ ...JSON.parse(before), connector: other }));
+    fs.rmSync(path.join(T, "calls.log"));
+    const r = ship();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/connector: integration \(\w+\) does not contain \w+, which BOX=box1 already runs.*overwrite.*Merge origin\/integration/);
+    expect(calls()).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8")).connector).toBe(other);   // the record is untouched
+    lockGone();
+  });
+  test("a held lock refuses at once and names the holder; a lock left by a dead process is taken over", () => {
+    fs.mkdirSync(path.join(T, "ds", "box1.lock"), { recursive: true });
+    fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), `${process.pid}\n`);
+    fs.writeFileSync(path.join(T, "ds", "box1.lock", "since"), "12:00:00\n");
+    const t0 = Date.now(); const held = ship();
+    expect(held.code).not.toBe(0); expect(held.out).toMatch(new RegExp(`another dev-ship to BOX=box1 is running \\(pid ${process.pid}, since 12:00:00\\)`));
+    expect(Date.now() - t0).toBeLessThan(15000);   // no waiting
+    expect(calls()).toEqual([]);
+    fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), "999999\n");
+    for (const n of NAMES) advance(n);
+    expect(ship().code).toBe(0); lockGone();
+  });
+});
+
+describe("make batch-ship", () => {
+  const batch = (extra = {}) => run("batch_ship.sh", [], { BOX: "box1", ...extra });
+  const mainHeads = () => NAMES.map((n) => git(clone(n), "rev-parse", "refs/heads/main"));
+
+  test("refuses when integration moved since the deploy or a head has no clean VERIFIED stamp from that box; nothing is promoted", () => {
+    const heads = Object.fromEntries(NAMES.map((n) => [n, advance(n)]));
+    expect(run("dev_ship.sh", [], { BOX: "box1" }).code).toBe(0);
+    advance("framework", "z.txt", heads.framework);
+    const moved = batch({ DRY_RUN: "1" }); expect(moved.code).not.toBe(0); expect(moved.out).toMatch(/framework: integration is \w+ but box1 runs \w+/);
+    execFileSync("git", ["--git-dir", remote("framework"), "update-ref", "refs/heads/integration", heads.framework], { env: GITENV });   // back to the deployed head
+    fs.writeFileSync(path.join(T, "sanity", "root", `${heads.root}.json`), JSON.stringify({ verdict: "PARTIAL", dirty: false, box: "box1" }));
+    const partial = batch({ DRY_RUN: "1" }); expect(partial.code).not.toBe(0); expect(partial.out).toMatch(/root: the live-sanity stamp .* is not a clean VERIFIED one from box1 \(verdict PARTIAL/);
+    expect(mainHeads()).toEqual(NAMES.map((n) => BASE[n]));
+    expect(fs.existsSync(path.join(T, "batch", "stamp.json"))).toBe(false);
+  });
+  test("deploys, writes ONE batch stamp naming all five heads, then promotes integration to main in every repo, framework first", () => {
+    const heads = Object.fromEntries(NAMES.map((n) => [n, advance(n)]));
+    const r = batch({ PATH: `${path.join(T, "bin")}:${process.env.PATH}` });
+    expect(r.out).toMatch(/done: integration is on main in all five repos/);
+    expect(r.code).toBe(0);
+    const stamp = JSON.parse(fs.readFileSync(path.join(T, "batch", "stamp.json"), "utf8"));
+    expect(stamp).toMatchObject({ box: "box1", verdict: "VERIFIED" });
+    expect(stamp.heads).toEqual(["framework", "connector", "agenticAssistant", "agenticAssistantMonitor", "root"].map((n) => heads[n]));
+    expect(mainHeads()).toEqual(NAMES.map((n) => heads[n]));
+  });
+});
+
+describe("make check and bump.sh", () => {
+  let repo, home;
+  const check = (extra = {}) => run("check.sh", [], { AGENT_TREE: "", FSR_TOOL_HOME: home, CHECK_MAKE: path.join(T, "bin", "fakemake"), ...extra }, repo);
+  beforeEach(() => {
+    home = path.join(T, "checkhome", "home"); fs.mkdirSync(home, { recursive: true });
+    repo = path.join(T, "checkrepo"); fs.rmSync(repo, { recursive: true, force: true });
+    const rem = path.join(T, "remotes", "checkroot.git"); fs.rmSync(rem, { recursive: true, force: true });
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", rem], { env: GITENV });
+    fs.mkdirSync(repo, { recursive: true }); git(repo, "init", "-q", "-b", "main"); git(repo, "remote", "add", "origin", rem);
+    put(repo, "fortisoar-widget-harness/package.json", "{}\n");
+    put(repo, "fortisoar-widget-harness/tests/foo.test.js", "// covers foo.sh\n"); put(repo, "scripts/foo.sh", "echo 1\n"); put(repo, "scripts/orphan.sh", "echo 1\n");
+    git(repo, "add", "-A"); git(repo, "commit", "-qm", "base2"); git(repo, "push", "-q", "-u", "origin", "main");
+    git(repo, "checkout", "-q", "-b", "feat/c");
+    fs.writeFileSync(path.join(T, "bin", "fakemake"), `#!/bin/sh\necho "make $*" >> "$CALLS"\nexit \${FAKE_RC:-0}\n`, { mode: 0o755 });
+  });
+
+  test("a diff a jest file maps to runs exactly that file; green only when nothing was left out", () => {
+    put(repo, "scripts/foo.sh", "echo 2\n");
+    const r = check();
+    expect(calls()).toEqual([expect.stringMatching(/^make -C .* test-docker TESTS=foo\.test\.js$/)]);
+    expect(r.code).toBe(0); expect(r.out).toMatch(/check: green/);
+  });
+  test("a diff no test maps to is NOT RUN (exit 0, never green), and a failing test is FAILED with exit 1", () => {
+    put(repo, "scripts/orphan.sh", "echo 2\n");
+    const r = check();
+    expect(r.code).toBe(0); expect(r.out).toMatch(/NOT RUN: .*no jest file maps to this diff/); expect(r.out).not.toMatch(/check: green/);
+    put(repo, "scripts/foo.sh", "echo 3\n");
+    const f = check({ FAKE_RC: "1" });
+    expect(f.code).toBe(1); expect(f.out).toMatch(/check: FAILED:\n\s+- .*jest: foo\.test\.js/);
+  });
+  test("bump.sh makes one version-only commit: info.json version and a release-notes entry", () => {
+    const c = path.join(T, "bumpconn"); fs.rmSync(c, { recursive: true, force: true }); fs.mkdirSync(c, { recursive: true });
+    git(c, "init", "-q", "-b", "main"); put(c, "connector-fsr-agentic-assistant/info.json", '{\n  "name": "x",\n  "version": "1.2.3"\n}\n');
+    put(c, "connector-fsr-agentic-assistant/release_notes.md", "# Release notes\n");
+    put(c, "scripts/preflight_version.py", "def apply_bump(cur, level):\n    a, b, p = map(int, cur.split('.'))\n    return f'{a}.{b}.{p + 1}'\n");
+    git(c, "add", "-A"); git(c, "commit", "-qm", "base");
+    const r = run("bump.sh", [c, "patch"]);
+    expect(r.code).toBe(0);
+    expect(fs.readFileSync(path.join(c, "connector-fsr-agentic-assistant/info.json"), "utf8")).toBe('{\n  "name": "x",\n  "version": "1.2.4"\n}\n');
+    expect(fs.readFileSync(path.join(c, "connector-fsr-agentic-assistant/release_notes.md"), "utf8")).toMatch(/## 1\.2\.4\n/);
+    expect(git(c, "log", "-1", "--format=%s")).toBe("Bump to 1.2.4");
+    expect(run("bump.sh", [c, "huge"]).code).toBe(2);
+  });
+});

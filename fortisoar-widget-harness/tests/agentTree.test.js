@@ -121,38 +121,11 @@ exit 0
     const { w } = changedTree();
     const r = at(w.env, "status", "t3");
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^connector\s+feat\/c\s+\S+\s+1\s+no\s+none$/m);
+    expect(r.stdout).toMatch(/^connector\s+feat\/c\s+\S+\s+1\s+no$/m);
     expect(r.stdout).toMatch(/^root\s+feat\/r\s+\S+\s+1\s/m);
     expect(r.stdout).toMatch(/^framework\s+\(detached\)\s+\S+\s+0\s/m);
   });
 
-  test("promote promotes only the changed repos, connector before root", () => {
-    const { w, log, env } = changedTree();
-    const r = at(env, "promote", "t3");
-    expect(r.status).toBe(0);
-    const calls = fs.readFileSync(log, "utf8").trim().split("\n");
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toMatch(new RegExp(`promote REPO=${w.conn.dir} BRANCH=feat/c`));
-    expect(calls[1]).toMatch(new RegExp(`promote REPO=${w.root.dir} BRANCH=feat/r`));
-  });
-
-  test("promote stops at the first refusal, naming the repo, and promotes nothing after it", () => {
-    const { w, log, env } = changedTree();
-    const r = at({ ...env, FAIL_REPO: w.conn.dir }, "promote", "t3");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/promote-tree stopped at connector \(feat\/c\)/);
-    expect(fs.readFileSync(log, "utf8").trim().split("\n")).toHaveLength(1);
-  });
-
-  test("stamp refuses without a BOX and stamps only the changed repos in one run", () => {
-    const { tree, log, env } = changedTree();
-    expect(at(env, "stamp", "t3").stderr).toMatch(/stamp-tree needs BOX=/);
-    const r = at({ ...env, BOX: "92" }, "stamp", "t3");
-    expect(r.status).toBe(0);
-    const [call] = fs.readFileSync(log, "utf8").trim().split("\n");
-    expect(call).toMatch(/doctor BOX=92 SANITY=1/);
-    expect(call).toContain(`STAMP=${path.join(tree, "connector")}:${path.join(tree, "root")}`);
-  });
 });
 
 describe("verify checks the central git hooks only in the repos the tree holds", () => {

@@ -1,6 +1,6 @@
 "use strict";
-// PROMOTE_DRY_RUN=1 (what `make ship DRY_RUN=1` and `make bench` use): promote runs
-// every check (the proof, the classification) and stops before the merge.
+// PROMOTE_DRY_RUN=1 (what `make batch-ship DRY_RUN=1` can use): promote runs
+// every check (the batch stamp, CI) and stops before the merge.
 const { S, git, sha, stamp, promote, beforeEachFixture, afterEachFixture } = require("./promoteGate.helpers");
 
 beforeEach(beforeEachFixture);
@@ -19,7 +19,7 @@ test("with a VERIFIED stamp the dry run says it is ready and merges nothing", ()
 test("the dry run still refuses without a stamp: it is not a way around the proof", () => {
   const r = promote({ CLAUDECODE: "1", PROMOTE_DRY_RUN: "1" });
   expect(r.code).not.toBe(0);
-  expect(r.out).toMatch(/refusing: no stamp/);
+  expect(r.out).toMatch(/refusing: no batch stamp/);
 });
 
 test("without the switch the same stamped branch merges", () => {
