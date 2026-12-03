@@ -151,7 +151,8 @@ describe("make dev-ship", () => {
     expect(pushes[0]).toMatch(/reason=\S+/);
     expect(c.filter((x) => /^ship /.test(x)).sort()).toEqual(["ship agenticAssistant", "ship agenticAssistantMonitor"]);
     expect(c.filter((x) => /^sanity/.test(x))).toEqual(["sanity box1"]);
-    expect(state()).toEqual({ box: "box1", ...heads });
+    expect(state()).toMatchObject({ box: "box1", ...heads });   // the sha-per-repo keys are the old format; meta only adds who and when
+    expect(state().meta.connector).toMatchObject({ mode: "integration", by: "dev-ship", branch: "integration", dirty: false });
     expect(git(clone("connector"), "rev-parse", "HEAD")).toBe(heads.connector);   // the tree is at integration, detached
     lockGone();
   });
@@ -179,6 +180,25 @@ describe("make dev-ship", () => {
     expect(r.out).toMatch(/connector: integration \(\w+\) does not contain \w+, which BOX=box1 already runs.*overwrite.*Merge origin\/integration/);
     expect(calls()).toEqual([]);
     expect(JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8")).connector).toBe(other);   // the record is untouched
+    lockGone();
+  });
+  test("a working-tree deploy by another agent that integration lacks is WARNED about by name, not refused; the deploy goes on and the record is rewritten", () => {
+    for (const n of NAMES) advance(n);
+    expect(ship().code).toBe(0);
+    const other = side("connector");   // agent-a's working-tree deploy: a commit integration never took in, plus uncommitted files
+    const rec = JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8"));
+    rec.connector = other;
+    rec.meta.connector = { mode: "worktree", by: "agent-a", branch: "feat/wip-a", dirty: true, head: other,
+      parts: [{ sha: other, by: "agent-a", branch: "feat/wip-a", dirty: true, tree: "/x", kind: "worktree" }] };
+    fs.writeFileSync(path.join(T, "ds", "box1.json"), JSON.stringify(rec));
+    fs.rmSync(path.join(T, "calls.log"));
+    const r = ship();
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/WARNING: connector: BOX=box1 runs a working-tree deploy by agent-a \(branch feat\/wip-a, with uncommitted changes\) that is NOT in integration.*replaces that work in progress.*Continuing/);
+    expect(calls().filter((x) => /^dev_push/.test(x))).toHaveLength(1);   // it went on to deploy
+    const after = state();
+    expect(after.connector).toBe(git(clone("connector"), "rev-parse", "HEAD"));
+    expect(after.meta.connector.mode).toBe("integration");   // the record now says integration runs there
     lockGone();
   });
   test("a held lock refuses at once and names the holder; a lock left by a dead process is taken over", () => {
