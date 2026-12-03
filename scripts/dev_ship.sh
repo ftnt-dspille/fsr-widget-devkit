@@ -54,7 +54,12 @@ trap 'rm -rf "$LOCK"' EXIT
 # through us (BR_LOCK_HELD_BOX) and must not run the working-tree guard (BR_SKIP): integration is the union.
 export BR_LOCK_HELD_BOX="$BOX" BR_SKIP=1
 # shellcheck source=box_record.sh
-source "$HERE/scripts/box_record.sh"; br_init "$BOX" || die "could not read the per-box record"
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then
+    source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/box_record.sh") || die "could not load box_record.sh from main ${RUN_FROM_MAIN_SHA:0:9}"
+else
+    source "$HERE/scripts/box_record.sh"
+fi
+br_init "$BOX" || die "could not read the per-box record"
 
 # --- the integration tree ---------------------------------------------------------------
 RFM="bash $HERE/scripts/run_from_main.sh"
