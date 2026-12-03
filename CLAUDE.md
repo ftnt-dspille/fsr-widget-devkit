@@ -66,10 +66,11 @@ Speed first: each step is meant to take seconds to a few minutes, and none waits
    `make release-check` (full connector suite in the container, the framework suites, green CI on
    every main); `make stable` refuses unless it passed on the exact mains it installs.
 
-**Local live testing comes before a box**: `make local-chat` (default bundle; `BUNDLE=<name>
-ASK=...` to steer) runs the real widget against the real connector with Frank or a fake model, no
-box, and saves a screenshot, transcript and tool calls. Use it to see your change work, then
-integrate and dev-ship for the proof on a real box.
+**The proof is live**: every change ends verified on an experimental box (integrate, dev-ship,
+then read back its effect). Offline tests mock the box boundary and miss what breaks live, so they
+are a fast filter, not the proof. `make local-chat` (default bundle; `BUNDLE=<name> ASK=...` to
+steer) runs the real widget against the real connector with Frank or a fake model and saves a
+screenshot, transcript and tool calls: a quick look before the box, never a substitute for it.
 
 CI is never out of sight: `make doctor` prints each repo's latest main CI (root, connector,
 framework, the two widgets) and flags a red main with its failing job.
