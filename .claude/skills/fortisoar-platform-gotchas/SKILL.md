@@ -20,6 +20,9 @@ they carry HMAC signing, envelope parsing and the 8.0 quirks. Verified live on 8
 - Groupby on a picklist attribute needs the `.itemValue` suffix (plus `.color`, `.orderIndex` for charts);
   plain name returns 400/500. Client code without metadata uses name heuristics, so new picklist names
   (e.g. reputation) fail until added.
+- A group-by returns only its first 30 groups unless the URL carries `$limit` (`/api/query/<m>?$limit=5000`),
+  with no error; groups are still capped at 5000. The filter builder saves value-less conditions (`eq ""`),
+  which match nothing: drop them before querying.
 - Timestamps are `createDate` / `modifyDate` (epoch floats). `createdOn`/`modifiedOn` return an opaque
   QueryException. `sort: [{field, direction}]` works only on the query API; flat `GET /api/3/<module>` has
   no ordering. Query rows already carry every field (`fields=` costs no extra call).
@@ -32,6 +35,8 @@ they carry HMAC signing, envelope parsing and the 8.0 quirks. Verified live on 8
 ## Metadata and picklists
 - Schema: `/api/3/model_metadatas?$limit=1000&$relationships=true`; field list is `attributes[]`, and
   `attr.type` IS the related module type for relations (primitives: string/integer/boolean/object/picklists).
+- Two field shapes: REST metadata says `type: "picklists"`, `formType: "picklist"`; a widget edit modal's
+  `Entity` fields say `type: "picklist"` with no `formType`. A check for one never matches the other.
 - Browser console with Chrome: `fetch('/api/3/...')` 403s (JWT is in-memory). Read schemas from the SPA's
   localStorage `cs.metadata.<module>` and `cs.picklists.<Name>`.
 - Module sources of truth for UI behaviour: extracted templates/controllers under `fsr_src/` (grep them
@@ -61,6 +66,8 @@ they carry HMAC signing, envelope parsing and the 8.0 quirks. Verified live on 8
   connectors/widgets (SP import skips tgz); install those separately. `info.json contents.widgets` entries are
   `{apiName, name}` (a `title` key empties the list). `$replace` leaves the import job as Draft; only one
   pack install at a time per box (check `/api/3/import_jobs`).
+- Every widget needs `widgetAssets/locales/en.json` (the platform requests it; missing = "invalid JSON"
+  console warning on each load). A tile pinned to an older version was seen loading the newest one's scripts.
 - Widget placement: `metadata.pages` (picker) vs `metadata.view.enableFor` (drawer, UI-Router state names).
 - Connector config: `info.json` fields need `"visible": true`; `is_config_required:false` passes `{}`.
 - TEST-NET ranges (203.0.113/24, 198.51.100/24, 192.0.2/24) are `is_private` in Python's `ipaddress`; use the
