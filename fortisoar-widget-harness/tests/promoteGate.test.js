@@ -105,6 +105,23 @@ describe("make promote", () => {
     expect(fs.readFileSync(path.join(S.repo, "b.txt"), "utf8")).toBe("someone's uncommitted edit\n");
   });
 
+  test("local main carries someone's unpushed commits: builds on the remote main, pushes there, never pushes their commits", () => {
+    const remote = path.join(path.dirname(S.repo), "remote.git");
+    require("child_process").execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    git(["remote", "add", "up", remote]);
+    git(["push", "-q", "up", "main"]);
+    git(["branch", "--set-upstream-to=up/main", "main"]);
+    const remoteMain = () => require("child_process").execFileSync("git", ["-C", remote, "rev-parse", "main"]).toString().trim();
+    commit("b.txt", "someone's unpushed commit\n"); // conflicts with the file feat/x adds
+    const localBefore = sha("main");
+    stamp(sha("feat/x"), {});
+    const r = promote({ CLAUDECODE: "1" });
+    expect(r.out).toMatch(/commits that are not on up\/main/);
+    expect(r.code).toBe(0);
+    expect(remoteMain()).toBe(sha("feat/x"));
+    expect(sha("main")).toBe(localBefore);
+  });
+
   test("no upstream: promotes locally and says it did not push", () => {
     stamp(sha("feat/x"), {});
     const r = promote({ CLAUDECODE: "1" });
