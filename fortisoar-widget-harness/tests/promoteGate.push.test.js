@@ -60,3 +60,16 @@ test("the push worktree can run the repo's .venv/bin/python (a pre-push that nee
   expect(r.out).toMatch(/-> main$/m);
   ok(r);
 });
+
+test("the main push's pre-push never sees a framework the caller's agent tree exported (FSR_SRC, FSRPB_FRAMEWORK_DIR, PYTHONPATH)", () => {
+  ok(git(["checkout", "-q", "-f", "feat/x"]));
+  fs.writeFileSync(path.join(S.repo, "hooks", "pre-push"),
+    `#!/bin/sh\necho "env src=\${FSR_SRC:-} fwdir=\${FSRPB_FRAMEWORK_DIR:-} pp=\${PYTHONPATH:-}" >> "${S.tmp}/pre-push.log"\n`, { mode: 0o755 });
+  ok(git(["add", "hooks"])); ok(git(["commit", "-q", "-m", "env hook"]));
+  ok(git(["checkout", "-q", "-f", "someone/else"]));
+  stamp(sha("feat/x"), {});
+  const r = promote({ FSR_SRC: "/stale/tree/framework", FSRPB_FRAMEWORK_DIR: "/stale/tree/framework", PYTHONPATH: "/stale/tree/framework" });
+  ok(r);
+  const log = fs.readFileSync(path.join(S.tmp, "pre-push.log"), "utf8");
+  expect(log).toMatch(/^env src= fwdir= pp=$/m);
+});
