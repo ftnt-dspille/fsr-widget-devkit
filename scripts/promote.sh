@@ -94,7 +94,9 @@ push_commit() {  # push_commit <remote> <sha> <dst ref> [git push flags...]
     common="$(cd "$REPO" && cd "$(git rev-parse --git-common-dir)" && pwd -P)"; venv="$(dirname "$common")/.venv"
   fi
   [ -d "$venv" ] && ln -s "$venv" "$pw/t/.venv"
-  git -C "$pw/t" push "$@" "$remote" "$sha:$dst"; rc=$?
+  # The pushed commit is gated against what ships (each repo's own resolver: framework main), never a
+  # framework the caller's agent tree happens to export (a stale tree FSR_SRC once reddened a main push).
+  env -u FSR_SRC -u FSRPB_FRAMEWORK_DIR -u PYTHONPATH git -C "$pw/t" push "$@" "$remote" "$sha:$dst"; rc=$?
   g worktree remove --force "$pw/t" >/dev/null 2>&1 || true; g worktree prune >/dev/null 2>&1 || true
   rm -rf "$pw"
   return $rc
