@@ -56,8 +56,10 @@ export BR_LOCK_HELD_BOX="$BOX" BR_SKIP=1
 # shellcheck source=box_record.sh
 if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then
     source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/box_record.sh") || die "could not load box_record.sh from main ${RUN_FROM_MAIN_SHA:0:9}"
-else
+elif [[ -f "$HERE/scripts/box_record.sh" ]]; then
     source "$HERE/scripts/box_record.sh"
+else   # a caller checkout older than the helper, run by an older run_from_main.sh: take it from main
+    source <(git -C "$HERE" show "refs/remotes/$(git -C "$HERE" for-each-ref --format='%(upstream:remotename)' refs/heads/main | sed 's/^$/origin/')/main:scripts/box_record.sh") || die "could not load box_record.sh from main"
 fi
 br_init "$BOX" || die "could not read the per-box record"
 

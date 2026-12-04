@@ -218,6 +218,23 @@ describe("make dev-ship", () => {
     expect(fs.existsSync(path.join(old, "scripts", "box_record.sh"))).toBe(false);
     lockGone();
   });
+  test("run by an older run_from_main.sh (no RUN_FROM_MAIN_SHA) from a checkout that predates box_record.sh, it takes the helper from main", () => {
+    const old = path.join(T, "oldhome2"), rem = path.join(T, "remotes", "oldhome2.git");
+    for (const d of [old, rem]) fs.rmSync(d, { recursive: true, force: true });
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", rem], { env: GITENV });
+    fs.mkdirSync(path.join(old, "scripts"), { recursive: true });
+    for (const f of ["run_from_main.sh", "agent_tree.sh"]) fs.copyFileSync(path.join(ROOT, "scripts", f), path.join(old, "scripts", f));
+    git(old, "init", "-q", "-b", "main"); git(old, "remote", "add", "origin", rem); git(old, "add", "-A"); git(old, "commit", "-qm", "old");
+    const oldSha = git(old, "rev-parse", "HEAD");
+    fs.copyFileSync(path.join(ROOT, "scripts", "box_record.sh"), path.join(old, "scripts", "box_record.sh"));
+    git(old, "add", "-A"); git(old, "commit", "-qm", "main has the helper"); git(old, "push", "-q", "-u", "origin", "main");
+    git(old, "checkout", "-q", oldSha);
+    advance("connector");
+    const r = ship({ FSR_TOOL_HOME: old });
+    expect(r.out).not.toMatch(/box_record\.sh: No such file|could not read the per-box record/);
+    expect(r.code).toBe(0);
+    lockGone();
+  });
   test("a held lock refuses at once and names the holder; a lock left by a dead process is taken over", () => {
     fs.mkdirSync(path.join(T, "ds", "box1.lock"), { recursive: true });
     fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), `${process.pid}\n`);
