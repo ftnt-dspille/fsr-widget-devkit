@@ -76,6 +76,16 @@ if [ "$(basename "$common")" = .git ]; then name="$(basename "$(dirname "$common
 head="$(g rev-parse --verify -q "refs/heads/$BRANCH^{commit}")" || die "no local branch '$BRANCH' in $REPO"
 old="$(g rev-parse --verify -q "refs/heads/$MAIN^{commit}")" || die "no local '$MAIN' in $REPO"
 [ "$BRANCH" != "$MAIN" ] || die "BRANCH is $MAIN"
+# A local main carrying commits its remote lacks holds someone's unpushed work:
+# building on it would push their commits with ours. Build on the remote main
+# instead, push there, and leave the local main alone (REMOTE_ONLY).
+REMOTE_ONLY=0
+_up="$(g rev-parse --abbrev-ref "$MAIN@{upstream}" 2>/dev/null || true)"
+if [ -n "$_up" ] && _rsha="$(g rev-parse --verify -q "refs/remotes/$_up^{commit}")" \
+   && [ "$(g rev-list --count "$_rsha..$old" --not "$head")" -gt 0 ]; then
+  echo "promote: local $MAIN has $(g rev-list --count "$_rsha..$old" --not "$head") commits that are not on $_up (someone's unpushed work); building on $_up and leaving local $MAIN at ${old:0:9}"
+  local_main="$old"; old="$_rsha"; REMOTE_ONLY=1
+fi
 # --- push ---------------------------------------------------------------------
 # Every push runs FROM A DETACHED WORKTREE AT THE COMMIT BEING PUSHED. A repo's
 # own pre-push (the connector's: its full-suite gate) runs from the pushing
@@ -285,6 +295,14 @@ fi
 # One-shot allow for the reference-transaction hook: exactly this main update.
 allow="$common/fsr-promote-allow"
 printf '%s %s\n' "$old" "$target" > "$allow"
+
+if [ "$REMOTE_ONLY" = 1 ]; then
+  rm -f "$allow"
+  push_commit "${_up%%/*}" "$target" "refs/heads/${_up#*/}" \
+    || die "the push of $target to $_up was refused; nothing changed locally."
+  echo "promote: $name: $BRANCH ($head) is on $_up as $kind -> $target (local $MAIN still at ${local_main:0:9})"
+  exit 0
+fi
 
 # Where is main checked out (if anywhere)?
 main_wt=""
