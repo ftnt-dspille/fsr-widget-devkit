@@ -56,7 +56,7 @@ for _cf in "${_cfs[@]}"; do
   while IFS= read -r _l || [ -n "$_l" ]; do
     _l="${_l#"${_l%%[![:space:]]*}"}"
     case "$_l" in
-      \[*) _sec="${_l,,}" ;;
+      \[*) _sec="$(printf '%s' "$_l" | tr '[:upper:]' '[:lower:]')" ;;   # bash 3 (macOS) has no ${x,,}
       [Hh]ooks[Pp]ath*=*) [ "$_sec" = "[core]" ] && { global="${_l#*=}"; global="${global#"${global%%[![:space:]]*}"}"; } ;;
     esac
   done < "$_cf"
