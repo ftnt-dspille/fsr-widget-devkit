@@ -302,6 +302,24 @@ describe("make check and bump.sh", () => {
     expect(calls()).toEqual([expect.stringMatching(/test-docker TESTS=foo\.test\.js$/)]);
     expect(m.code).toBe(0); expect(m.out).toMatch(/NOT RUN: .*bar\.live\.test\.js/); expect(m.out).not.toMatch(/check: green/);
   });
+  test("a connector diff runs pytest and the tool sweep against FRAMEWORK MAIN (as CI's required leg), never the PyPI pin", () => {
+    const conn = path.join(T, "checkconn"); fs.rmSync(conn, { recursive: true, force: true });
+    const rem = path.join(T, "remotes", "checkconn.git"); fs.rmSync(rem, { recursive: true, force: true });
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", rem], { env: GITENV });
+    fs.mkdirSync(conn, { recursive: true }); git(conn, "init", "-q", "-b", "main"); git(conn, "remote", "add", "origin", rem);
+    put(conn, "connector-fsr-agentic-assistant/tests/test_x.py", "def test_x():\n    pass\n");
+    put(conn, "scripts/changed_tests.sh", "#!/usr/bin/env bash\ngrep 'tests/test_.*py$' || true\n");
+    git(conn, "add", "-A"); git(conn, "commit", "-qm", "base"); git(conn, "push", "-q", "-u", "origin", "main");
+    git(conn, "checkout", "-q", "-b", "feat/c"); put(conn, "connector-fsr-agentic-assistant/tests/test_x.py", "def test_x():\n    assert 1\n");
+    fs.mkdirSync(path.join(home, "scripts"), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, "scripts", "repo_paths.sh"), path.join(home, "scripts", "repo_paths.sh"));
+    fs.writeFileSync(path.join(home, "scripts", "devloop_docker_py.sh"),
+      '#!/usr/bin/env bash\nfw=""; [ -n "${DEVLOOP_FRAMEWORK_DIR:-}" ] && fw=$(git -C "$DEVLOOP_FRAMEWORK_DIR" rev-parse HEAD 2>/dev/null)\necho "py $1 run=${DEVLOOP_RUN:-pytest} fw=$fw" >> "$CALLS"\n', { mode: 0o755 });
+    const r = run("check.sh", [], { AGENT_TREE: "", FSR_TOOL_HOME: home, FSR_FRAMEWORK_REPO: clone("framework") }, conn);
+    const py = calls().filter((x) => /^py connector/.test(x));
+    expect(py).toEqual([`py connector run=pytest fw=${BASE.framework}`, `py connector run=tool-sweep fw=${BASE.framework}`]);
+    expect(r.code).toBe(0);
+  });
   test("bump.sh makes one version-only commit: info.json version and a release-notes entry", () => {
     const c = path.join(T, "bumpconn"); fs.rmSync(c, { recursive: true, force: true }); fs.mkdirSync(c, { recursive: true });
     git(c, "init", "-q", "-b", "main"); put(c, "connector-fsr-agentic-assistant/info.json", '{\n  "name": "x",\n  "version": "1.2.3"\n}\n');
