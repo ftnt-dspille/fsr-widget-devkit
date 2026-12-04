@@ -69,6 +69,20 @@ select_root_tests() {  # stdin: changed files -> jest test files the diff touche
     printf '%s\n' "${!sel[@]}" | sort
 }
 
+# The connector legs run against FRAMEWORK MAIN, like CI's required (bundled) leg, never the stale PyPI pin.
+# One detached worktree of the framework's remote main per run; CHECK_FRAMEWORK_DIR overrides it (tests).
+FW_MAIN=""
+fw_main() {
+    if [[ -n "${CHECK_FRAMEWORK_DIR:-}" ]]; then FW_MAIN="$CHECK_FRAMEWORK_DIR"; return 0; fi
+    [[ -n "$FW_MAIN" ]] && return 0
+    local fw; fw="$(bash "$HERE/scripts/repo_paths.sh" framework 2>/dev/null)" || return 1
+    [[ -d "$fw" ]] || return 1
+    fetch_main "$fw"
+    FW_MAIN="$(mktemp -d "${TMPDIR:-/tmp}/check-fw.XXXXXX")/fw"
+    git -C "$fw" worktree add -q --detach "$FW_MAIN" "refs/remotes/$(remote_of "$fw")/main" >/dev/null 2>&1 || { FW_MAIN=""; return 1; }
+    trap 'git -C "'"$fw"'" worktree remove --force "$FW_MAIN" >/dev/null 2>&1 || true' EXIT
+}
+
 # A container step: rc 75 from the runners (and test-docker's 2) is "no engine", which is NOT RUN, not a failure.
 py_container() {  # py_container <kind> <dir> <pytest args...>; DEVLOOP_* env passes through
     bash "$HERE/scripts/devloop_docker_py.sh" "$@"
@@ -103,13 +117,15 @@ check_repo() {
             sel="$(printf '%s\n' "$files" | (cd "$d" && bash scripts/changed_tests.sh --files) | paste -sd' ' -)"
             if [[ -n "$sel" ]]; then
                 # shellcheck disable=SC2086
-                py_container connector "$d" --disable-warnings $sel; rc=$?
+                fw_main || true
+                DEVLOOP_FRAMEWORK_DIR="$FW_MAIN" py_container connector "$d" --disable-warnings $sel; rc=$?
                 if (( rc == 0 )); then :; elif (( rc == 75 )); then not_run "$name pytest: no container engine (colima start): $sel"
                 elif (( rc == 5 )); then not_run "$name: pytest collected nothing from: $sel"
                 else fail "$name pytest: $sel"; fi
             else not_run "$name: no pytest file maps to this diff (CI runs the full suite)"; fi
             if printf '%s\n' "$files" | grep -q '^connector-fsr-agentic-assistant/'; then
-                DEVLOOP_RUN=tool-sweep py_container connector "$d" >/dev/null; rc=$?
+                fw_main || true
+                DEVLOOP_RUN=tool-sweep DEVLOOP_FRAMEWORK_DIR="$FW_MAIN" py_container connector "$d" >/dev/null; rc=$?
                 if (( rc == 75 )); then not_run "$name tool-sweep: no container engine"; elif (( rc != 0 )); then fail "$name tool-sweep"; fi
             fi ;;
         framework)
