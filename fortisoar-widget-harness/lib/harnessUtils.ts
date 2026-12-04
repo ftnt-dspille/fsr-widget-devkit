@@ -410,6 +410,18 @@ const SOAR_DEV_GUIDE_INJECTABLES = [
   "WizardHandler", "LocalStorageService", "Constants", "Config", "_",
 ];
 
+/* Services the platform's own certified widgets inject -- observed in shipped
+   widget source, not the dev guide. c3Charts 1.1.0 (the widget FortiSOAR
+   ships) and its 1.2.x lineage inject `API` and build query calls off
+   `API.QUERY` (the `/api/query/` base) with $resource/$http, and inject
+   `SORT_ORDER` (the sort-direction radio options its edit dialog repeats
+   over). The app.unmin.js scrape misses them, so without this floor the lint
+   rejected the exact dependency patterns the certified widget itself uses. */
+const CERTIFIED_WIDGET_INJECTABLES = [
+  "API",
+  "SORT_ORDER",
+];
+
 /* Extract the injectable service names from the generated catalog model
    (lib/soar-services.generated.json -- produced by scripts/gen-soar-types.ts).
    Pure + defensive: returns [] for any non-conforming input. */
@@ -872,6 +884,7 @@ const api = {
   triggerEndpointMisuse,
   generatedServiceNames,
   SOAR_DEV_GUIDE_INJECTABLES,
+  CERTIFIED_WIDGET_INJECTABLES,
   dollarParamObjectKeys,
   queryFilterMissingLogic,
   referencedLocalAssets,

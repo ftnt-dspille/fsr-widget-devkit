@@ -23,6 +23,7 @@ const {
   absoluteHostUrls,
   rootNgControllerError,
   htmlTagBalanceErrors,
+  CERTIFIED_WIDGET_INJECTABLES,
   lintWidget,
 } = require("../lib/harnessUtils");
 
@@ -402,6 +403,26 @@ describe("lintWidget", () => {
     const e = r.errors.find((x) => x.code === "unknown-dependency");
     expect(e).toBeTruthy();
     expect(e.unknown).toContain("NotRegistered");
+  });
+
+  test("API counts as platform-provided (the certified c3Charts injects it)", () => {
+    // c3Charts 1.1.0 ships with FortiSOAR and injects `API`, building queries
+    // off API.QUERY. The app.unmin.js scrape misses it, so it lives in the
+    // CERTIFIED_WIDGET_INJECTABLES floor -- injecting it must not be an error.
+    expect(CERTIFIED_WIDGET_INJECTABLES).toContain("API");
+    expect(CERTIFIED_WIDGET_INJECTABLES).toContain("SORT_ORDER");
+    const files = Object.assign({}, baseFiles, {
+      "view.controller.js": `function f(){} f.$inject=["$scope","API","Query"]; angular.module("x").controller("foo112DevCtrl", f);`,
+      "edit.controller.js": `function g(){} g.$inject=["$scope","SORT_ORDER","CommonUtils"]; angular.module("x").controller("editFoo112DevCtrl", g);`,
+    });
+    const r = lintWidget({
+      info: baseInfo,
+      files,
+      registeredServices: ["Query", "CommonUtils", ...CERTIFIED_WIDGET_INJECTABLES],
+      viewControllers: ["foo112DevCtrl"],
+      editControllers: ["editFoo112DevCtrl"],
+    });
+    expect(r.errors.find((x) => x.code === "unknown-dependency")).toBeFalsy();
   });
 
   test("ng-controller on root is an error", () => {
