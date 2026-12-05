@@ -27,13 +27,19 @@ function hook(dir, name, marker) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\necho ${name} >> "${marker}"\nexit 0\n`, { mode: 0o755 });
 }
+// The per-repo live-sanity record batch-ship checks before it stamps, plus the
+// ONE batch stamp promote reads at ${FSR_BATCH_DIR:-~/.cache/fsr-batch}/stamp.json
+// ({box, verdict, heads: [sha...], timestamp}): promote refuses a head the batch
+// stamp does not name, so the fixture must stamp both.
 function stamp(repoName, s) {
   const d = path.join(S.stamps, repoName);
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, `${s}.json`), JSON.stringify({ repo: repoName, branch: "feat/x", sha: s, dirty: false, box: "b", verdict: "VERIFIED", checks: [], timestamp: "t" }));
+  fs.mkdirSync(S.batch, { recursive: true });
+  fs.writeFileSync(path.join(S.batch, "stamp.json"), JSON.stringify({ box: "b", verdict: "VERIFIED", heads: [s], timestamp: "t" }));
 }
 function promote(repo, extra = {}) {
-  return run("make", ["-s", "promote", `REPO=${repo}`, "BRANCH=feat/x"], ROOT, { FSR_LIVE_SANITY_DIR: S.stamps, CLAUDECODE: "1", ...extra });
+  return run("make", ["-s", "promote", `REPO=${repo}`, "BRANCH=feat/x"], ROOT, { FSR_LIVE_SANITY_DIR: S.stamps, FSR_BATCH_DIR: S.batch, CLAUDECODE: "1", ...extra });
 }
 
 // Shared assertions once the guard is installed; `wt` is a checkout with main checked out.
@@ -85,6 +91,7 @@ function seed(repo) {   // main with one commit, feat/x one commit ahead; no hoo
 function setup() {
   S.tmp = fs.mkdtempSync(path.join(os.tmpdir(), "guard-other-"));
   S.stamps = path.join(S.tmp, "stamps");
+  S.batch = path.join(S.tmp, "batch");
   S.globalHooks = path.join(S.tmp, "globalhooks");
   S.globalCfg = path.join(S.tmp, "gitconfig");
   fs.writeFileSync(S.globalCfg, `[core]\n\thooksPath = ${S.globalHooks}\n`);
