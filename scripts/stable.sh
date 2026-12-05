@@ -50,7 +50,12 @@ RC_SH="$ROOT/scripts/release_check.sh"
 # never in the temporary promoted tree. Fixed ONCE here: prefix assignments expand left to right, so a
 # DIST_STABLE="...$CONN_REPO..." written after CONN_REPO="$SRC_CONN" pointed the preflight at the temp tree, which has
 # no record: a resumable install then read as three same-version conflicts.
-RECORD_DIR="${DIST_STABLE:-$CONN_REPO/dist/stable}"
+# SHARED connector checkout, not CONN_REPO as such: an agent tree's connector has no record and is removed with the tree,
+# so an install run from a tree wrote its record where the next run (from the shared checkout) never looked, and
+# that run then read the same version on the box as "different content".
+_cg="$(git -C "$CONN_REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [[ "$(basename "${_cg:-x}")" == .git ]]; then SHARED_CONN="$(dirname "$_cg")"; else SHARED_CONN="$CONN_REPO"; fi
+RECORD_DIR="${DIST_STABLE:-$SHARED_CONN/dist/stable}"
 INSTALL_ENV() { MONOREPO="$SRC_ROOT" WIDGETS_SRC="$SRC_ROOT/widgets-src" FRAMEWORK="$SRC_FW" CONN_REPO="$SRC_CONN" \
     DIST_STABLE="$RECORD_DIR" BOX="$BOX" BOX_ENV="$BOX_ENV" "$@"; }
 five() { printf '%s\n' "$SRC_ROOT" "$SRC_FW" "$SRC_CONN" "$SRC_ROOT/widgets-src/agenticAssistant" "$SRC_ROOT/widgets-src/agenticAssistantMonitor"; }

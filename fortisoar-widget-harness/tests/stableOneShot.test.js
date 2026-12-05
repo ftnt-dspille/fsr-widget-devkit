@@ -12,13 +12,24 @@ describe("stable.sh wiring", () => {
   test("the preflight and the install read the install record from the SAME place: the connector checkout, never the temp tree", () => {
     // prefix assignments expand left to right: a DIST_STABLE default written after CONN_REPO="$SRC_CONN" resolved into the
     // temp tree, which has no record, so a resumable install read as same-version conflicts.
-    const block = STABLE.slice(STABLE.indexOf("RECORD_DIR="), STABLE.indexOf("five() {"));
+    const block = STABLE.slice(STABLE.indexOf("_cg="), STABLE.indexOf("five() {"));
     const probe = (extra) => spawnSync("bash", ["-c", `${extra}
 CONN_REPO=/shared/conn SRC_ROOT=/tmp/t/root SRC_FW=/tmp/t/fw SRC_CONN=/tmp/t/conn BOX=81 BOX_ENV=/e
 ${block}
 INSTALL_ENV env | grep '^DIST_STABLE='`], { encoding: "utf8", env: { PATH: process.env.PATH } }).stdout.trim();
     expect(probe("")).toBe("DIST_STABLE=/shared/conn/dist/stable");
     expect(probe("export DIST_STABLE=/custom/dist")).toBe("DIST_STABLE=/custom/dist");
+  });
+
+  test("run from a worktree or agent tree of the connector, the record dir is still the SHARED checkout's", () => {
+    const fs = require("fs"), os = require("os"), path = require("path"), { execFileSync } = require("child_process");
+    const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "recdir-")));
+    const g = (...a) => execFileSync("git", ["-C", path.join(d, "shared"), ...a], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@e.x", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@e.x" } });
+    fs.mkdirSync(path.join(d, "shared")); g("init", "-q", "-b", "main"); g("commit", "-q", "--allow-empty", "-m", "x"); g("worktree", "add", "-q", "--detach", path.join(d, "tree"));
+    const block = STABLE.slice(STABLE.indexOf("_cg="), STABLE.indexOf("five() {"));
+    const out = spawnSync("bash", ["-c", `CONN_REPO=${path.join(d, "tree")} SRC_ROOT=/t SRC_FW=/t SRC_CONN=/t BOX=81 BOX_ENV=/e\n${block}\nINSTALL_ENV env | grep '^DIST_STABLE='`], { encoding: "utf8", env: { PATH: process.env.PATH } }).stdout.trim();
+    fs.rmSync(d, { recursive: true, force: true });
+    expect(out).toBe(`DIST_STABLE=${path.join(d, "shared")}/dist/stable`);
   });
 
   test("ONE pass gathers release-check, the preflight and the guard before anything is built, and refuses with the complete list", () => {
@@ -35,6 +46,12 @@ INSTALL_ENV env | grep '^DIST_STABLE='`], { encoding: "utf8", env: { PATH: proce
     expect(STABLE).not.toContain("scripts/bump.sh");
     expect(STABLE).toMatch(/Fix: make batch-ship BOX=<experimental alias>.*patch-bumps each package/);
     expect(STABLE).toContain("make batch-ship BOX=<experimental alias>");
+  });
+
+  test("the install record lives in the SHARED connector checkout, never in an agent tree's connector (a tree's record is lost with the tree)", () => {
+    expect(STABLE).toMatch(/--git-common-dir/);
+    expect(STABLE).toMatch(/RECORD_DIR="\$\{DIST_STABLE:-\$SHARED_CONN\/dist\/stable\}"/);
+    expect(STABLE).not.toMatch(/RECORD_DIR="\$\{DIST_STABLE:-\$CONN_REPO\/dist\/stable\}"/);
   });
 
   test("it no longer bumps, re-proves or leases, and the recipe passes no BUMP", () => {
