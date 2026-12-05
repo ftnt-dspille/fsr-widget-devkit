@@ -43,7 +43,7 @@ deploy-guard:
 # 2. The jest globalSetup and playwright.config.ts refuse to start under
 #    CLAUDECODE unless VIA_MAKE=1 (scripts/via-make-guard.js). Target-specific,
 #    so only these runs and their prerequisites carry it. Not guarded: doctor, session-health and the other non-runner targets.
-test-unit test-e2e-headed test-e2e-spec turn-hermetic test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local test-designer-stage-live test-widget-ui-live widget-inspect local-chat introspect introspect-soar: export VIA_MAKE := 1
+test-unit test-e2e-headed test-e2e-spec turn-hermetic test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local test-designer-stage-live test-widget-ui-live test-b5-rehearsal widget-inspect local-chat introspect introspect-soar: export VIA_MAKE := 1
 
 # 3. Box-only dev deploys are the agent's iteration (CLAUDE.md: agents own direct-to-box work; only the
 #    GitHub/PyPI release path -- release, ship-verify -- stays the user's). make dev-ship is the one way
@@ -487,6 +487,14 @@ test-widget-ui-live: harness-build ## LIVE: drive the deployed assistant drawer:
 	@cd $(HARNESS) && set -a && . "$(BOX_ENV)" && set +a && \
 	  FSRPB_LIVE=1 FSRPB_LIVE_RECORD="$(RECORD)" FSRPB_LIVE_MODULE="$(or $(MODULE),alerts)" \
 	    pnpm test:live tests/live/widgetUi.live.test.js tests/live/commentSummary.live.test.js tests/live/scopePaths.live.test.js
+
+test-b5-rehearsal: harness-build ## LIVE slide-14 rehearsal: four chat beats (what happened, intel, spread, isolate) then Confirm on the staged card, on a record's alert. EXECUTES the containment action: un-isolate afterwards. BOX=<name> RECORD=<uuid of the demo alert> [OUT=<dir for screenshots and transcripts>]
+	$(require_box)
+	@if [ -z "$(RECORD)" ]; then echo "Usage: make test-b5-rehearsal BOX=<name> RECORD=<uuid> [OUT=<dir>]"; exit 2; fi
+	@mkdir -p "$(or $(OUT),$(CURDIR)/scratch/b5-rehearsal)"
+	@cd $(HARNESS) && set -a && . "$(BOX_ENV)" && set +a && \
+	  E2E_LIVE=1 CAPTURE=1 B5_RECORD="$(RECORD)" B5_OUT="$(or $(OUT),$(CURDIR)/scratch/b5-rehearsal)" \
+	    pnpm test:live tests/live/b5Rehearsal.live.test.js
 
 # docubot (TEC kit) drives the live designer tier. DOCUBOT= points at a kit
 # checkout or worktree (its own node_modules and Playwright pin); its config +
