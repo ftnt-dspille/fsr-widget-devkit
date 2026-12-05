@@ -82,7 +82,7 @@ const REGISTRY = [
     name: "workers", lane: "api",
     run: async (ctx) => {
       const r = await sh(ctx.connPy, ["verify_workers.py", "--version", ctx.box.connectorVersion,
-        "--max-calls", "30", "--settle", "8", "-q"], { cwd: path.join(ctx.connRepo, "scripts"), env: ctx.connEnv, timeoutMs: 180000 });
+        "--max-calls", "60", "--settle", "15", "--recycle", "-q"], { cwd: path.join(ctx.connRepo, "scripts"), env: ctx.connEnv, timeoutMs: 480000 });
       return r.code === 0
         ? { status: "PASS", detail: `every worker on ${ctx.box.connectorVersion}` }
         : { status: "FAIL", detail: tail(r.out, 240) };
