@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # make batch-ship BOX=<experimental alias>: land everything on `integration` on main, once, as a batch.
 #
+#   0b. auto-bump (scripts/auto_bump.py): a stable package (connector, agenticAssistant, agenticAssistantMonitor) whose packaged
+#      content changed under a version already used for other content gets a patch bump on integration, through the
+#      official bump paths, so the bump is deployed, proved, stamped and promoted with the batch and `make stable` never
+#      refuses "same version, different content". Nobody bumps by hand. DRY_RUN=1 only reports what it would bump.
 #   1. dev-ship the integration heads to BOX (scripts/dev_ship.sh: additive deploy, recycle, live sanity once)
 #   2. require live sanity VERIFIED on every head, on BOX, and the heads unchanged since the deploy
 #   3. require the repo's required CI green on every head (promote's own gate, no merge)
@@ -46,6 +50,14 @@ if [[ -z "${DRY_RUN:-}" ]]; then
         esac
     done
 fi
+# Step 0b: bump every stable package whose content changed under an already-used version (after main is in integration,
+# before anything is deployed, so the bump is what gets deployed, proved, stamped and promoted).
+say "step 0b: bump every stable package whose content changed under an already-used version"
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then
+    AB="$(mktemp "${TMPDIR:-/tmp}/auto_bump.XXXXXX")"; trap 'rm -f "$AB"' EXIT
+    git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/auto_bump.py" > "$AB" 2>/dev/null || die "scripts/auto_bump.py is not on main"
+else AB="$HERE/scripts/auto_bump.py"; fi
+FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump failed; nothing was deployed or promoted"
 
 if [[ -z "${DRY_RUN:-}" ]]; then
     say "step 1: dev-ship the integration heads to $BOX"

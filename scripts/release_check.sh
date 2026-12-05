@@ -14,7 +14,7 @@
 #   release_check.sh verify <root> <framework> <connector> <widget aa> <widget mon>   rc 0 only for a recorded set of heads
 #   release_check.sh carry <5 trees before> <5 trees after>   record the "after" mains when the "before" mains are recorded
 #                                      and what changed between them is version-only: the version files, and every changed line
-#                                      names the old or new version (the connector or widget bump of make stable BUMP=patch)
+#                                      names the old or new version (the connector or widget bump of batch-ship's auto-bump)
 #
 # Exit 75 from the container runner (no engine, or an image that cannot be built or pulled) is infrastructure, never red:
 # the same suites run on the host, with FSR_ALL_WIDGETS and FSR_WIDGET_HARNESS set to the release trees, or the run is NOT RUN.

@@ -91,8 +91,10 @@ internal: the three commands call it, so do not type it. Drill-downs while itera
 `make widget-inspect ARGS='--widget <n> ...'` for DOM facts. `make test-docker TESTS="<pattern>"`
 runs the shell-heavy tooling suites in seconds in a Linux container (a local check, not proof). A
 widget worktree goes at `<dir>/widgets-src/<name>` (the harness finds widgets through its real path;
-check links the harness beside it). A version bump for a stable box that must take code whose
-version did not change: `bash scripts/bump.sh <connector repo> patch`, then integrate and batch-ship.
+check links the harness beside it). Version bumps for a stable box are automatic:
+`make batch-ship` patch-bumps (step 0, `scripts/auto_bump.py`, through `scripts/bump.sh` and the widget CLI) every
+package whose content changed under an already-used version, so nobody bumps by hand. `FORCE_BUMP=conn,agenticAssistant,agenticAssistantMonitor`
+(any of them) forces one that no install record explains.
 
 ## Rules
 
@@ -106,7 +108,7 @@ version did not change: `bash scripts/bump.sh <connector repo> patch`, then inte
   experimental box.
 - Main moves only through promote (inside `make batch-ship`, which needs the batch stamp); a hook
   refuses any other update of main. Never loop `make promote` in the shell: `batch-ship` does it.
-- Bumps: `bash scripts/bump.sh` (connector) or the widget CLI. Never hand-edit `info.json` version or releaseNotes (a hand edit
+- Bumps: automatic in batch-ship; by hand only `bash scripts/bump.sh` (connector) or the widget CLI (needs no server). Never hand-edit `info.json` version or releaseNotes (a hand edit
   desyncs the controller name). Rename with the `widget rename` CLI.
 - Commits: author as the user, no AI attribution lines. A global hook rejects en and em dashes;
   the connector is latin-1 on the box, so write hyphens. Never skip git hooks.

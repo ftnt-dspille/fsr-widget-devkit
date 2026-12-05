@@ -315,17 +315,17 @@ async function cmdRename(): Promise<void> {
 
 async function cmdBump(): Promise<void> {
   resolveLocalWidget();
-  // Delegate to the harness so behavior matches the UI's bump-and-install.
-  // The harness rewrites controller suffix + folder name + script refs.
-  await ensureHarness();
-  const bump = flags.bump || "patch";
-  const r = await http(`${HARNESS_URL}/_fsr/fix-info/${widgetId}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-  }, JSON.stringify({ bump })).catch((): null => null);
-  if (!r) die("bump request failed");
-  if (r.status >= 400) die(`bump failed (${r.status}): ${r.text.slice(0, 400)}`);
-  ok(`bumped ${folderName} → ${(r.json && (r.json as Record<string, unknown>).version) || "(see harness log)"}`);
+  // Same steps as the harness's /_fsr/fix-info bump (version in info.json, then controllers,
+  // view.html and the tests that name them), applied straight to the widget folder under
+  // WIDGETS_SRC. It talks to no server: a harness on another port, or none running, cannot
+  // bump the wrong tree or refuse to bump at all, so a script can bump a widget in a worktree.
+  const bump = String(flags.bump || "patch");
+  if (!["patch", "minor", "major"].includes(bump)) die(`invalid bump: ${bump}`);
+  const { bumpVersion, writeInfoVersion, syncSourceToInfoJson } = require("../packager");
+  const newVersion = bumpVersion(info.version, bump);
+  writeInfoVersion(path.join(widgetDir, "info.json"), newVersion);
+  syncSourceToInfoJson(widgetDir, info.name, newVersion);
+  ok(`bumped ${folderName} → ${newVersion}`);
 }
 
 async function cmdPack(): Promise<void> {
