@@ -278,3 +278,42 @@ describe("remove", () => {
     expect(fs.readFileSync(path.join(tree, "root", "v"), "utf8")).toBe("my work\n");
   });
 });
+
+describe("fsr_src links never loop and never replace real data", () => {
+  // The shared checkout once had fsr_src/app_min, widgets and *-extracted replaced by symlinks to themselves (links an
+  // agent tree made, committed and merged). create must not hand a looped source to a tree, and the one linking
+  // helper must refuse a self-link and refuse to turn a real directory into a symlink.
+  test("create does not link an ignored fsr_src entry that is a loop or dangling; real ones are still linked", () => {
+    const w = world(); const r = w.root.dir;
+    fs.writeFileSync(path.join(r, ".gitignore"), "fsr_src/app_min\nfsr_src/widgets\nfsr_src/gone\n");
+    fs.mkdirSync(path.join(r, "fsr_src", "widgets"), { recursive: true }); fs.writeFileSync(path.join(r, "fsr_src", "widgets", "x"), "1");
+    fs.symlinkSync(path.join(r, "fsr_src", "app_min"), path.join(r, "fsr_src", "app_min"));          // loop
+    fs.symlinkSync(path.join(T, "nowhere"), path.join(r, "fsr_src", "gone"));                          // dangling
+    const c = at(w.env, "create", "tl");
+    expect(c.status).toBe(0);
+    const fsr = path.join(T, "trees", "tl", "root", "fsr_src");
+    expect(fs.lstatSync(path.join(fsr, "widgets")).isSymbolicLink()).toBe(true);
+    expect(fs.existsSync(path.join(fsr, "widgets", "x"))).toBe(true);
+    for (const n of ["app_min", "gone"]) expect(fs.existsSync(path.join(fsr, n)) || (() => { try { fs.lstatSync(path.join(fsr, n)); return true; } catch { return false; } })()).toBe(false);
+    expect(c.stderr).toMatch(/app_min.*(missing|loop)/);
+  });
+
+  test("link refuses a link onto itself and leaves the real directory alone", () => {
+    const d = path.join(T, "same"); fs.mkdirSync(path.join(d, "app_min"), { recursive: true }); fs.writeFileSync(path.join(d, "app_min", "k"), "keep");
+    const r = at(ENV, "link", path.join(d, "app_min"), path.join(d, "app_min"));
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/itself/);
+    expect(fs.lstatSync(path.join(d, "app_min")).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(d, "app_min", "k"), "utf8")).toBe("keep");
+  });
+
+  test("link refuses to replace a real directory with a symlink, and repoints an existing symlink", () => {
+    const d = path.join(T, "repl"); fs.mkdirSync(path.join(d, "real"), { recursive: true }); fs.mkdirSync(path.join(d, "src1")); fs.mkdirSync(path.join(d, "src2"));
+    const r = at(ENV, "link", path.join(d, "src1"), path.join(d, "real"));
+    expect(r.status).not.toBe(0);
+    expect(fs.lstatSync(path.join(d, "real")).isDirectory()).toBe(true);
+    expect(at(ENV, "link", path.join(d, "src1"), path.join(d, "lnk")).status).toBe(0);
+    expect(at(ENV, "link", path.join(d, "src2"), path.join(d, "lnk")).status).toBe(0);
+    expect(fs.readlinkSync(path.join(d, "lnk"))).toBe(path.join(d, "src2"));
+  });
+});

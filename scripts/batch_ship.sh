@@ -15,6 +15,10 @@ set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "batch-ship: $*" >&2; exit 2; }
 say() { echo "batch-ship: $*"; }
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/fetch_retry.sh") || die "could not load fetch_retry.sh from main"
+else . "$HERE/scripts/fetch_retry.sh"; fi
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/integration_sync.sh") || die "could not load integration_sync.sh from main"
+else . "$HERE/scripts/integration_sync.sh"; fi
 [[ -n "${BOX:-}" ]] || die "BOX=<experimental alias> is required (there is no default box and none is picked for you)"
 command -v jq >/dev/null || die "jq is required"
 RFM="bash $HERE/scripts/run_from_main.sh"
@@ -26,6 +30,23 @@ declare -A DIR=() NAME=() HEAD=()
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; if [[ "$(basename "$c")" == .git ]]; then basename "$(dirname "$c")"; else basename "$c"; fi; }
 
+# Step 0: integration must contain main BEFORE anything is deployed (a merge changes the head the box has to run).
+# A clean merge of main into integration is done here, through the pre-push gates; only a real conflict stops.
+if [[ -z "${DRY_RUN:-}" ]]; then
+    for r in "${ROLES[@]}"; do
+        d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
+        rem="$(remote_of "$d")"
+        fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
+        before="$(git -C "$d" rev-parse "refs/remotes/$rem/integration")"
+        rc=0; sync_main_into_integration "$d" "$rem" || rc=$?
+        case $rc in
+            0) [[ "$(git -C "$d" rev-parse "refs/remotes/$rem/integration")" == "$before" ]] || say "step 0: $r: merged ${rem}/main into integration (clean merge, gates passed, pushed)" ;;
+            1) die "$r: integration does not contain main (${rem}/main moved) and main does not merge into it cleanly. Resolve the conflict on integration (merge ${rem}/main into a branch of $r, make integrate), then batch-ship again" ;;
+            *) die "$r: could not push the merge of ${rem}/main into integration (a pre-push gate failed or the push lost a race; read the error above), nothing was deployed" ;;
+        esac
+    done
+fi
+
 if [[ -z "${DRY_RUN:-}" ]]; then
     say "step 1: dev-ship the integration heads to $BOX"
     RUN_FROM_MAIN_QUIET=1 $RFM dev_ship.sh || die "dev-ship failed or its live sanity did not pass; nothing was promoted"
@@ -34,7 +55,7 @@ fi
 for r in "${ROLES[@]}"; do
     d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
     rem="$(remote_of "$d")"
-    GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" main integration || die "$r: could not fetch $rem main and integration"
+    fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
     DIR[$r]="$d"; NAME[$r]="$(name_of "$d")"; HEAD[$r]="$(git -C "$d" rev-parse "refs/remotes/$rem/integration")"
     git -C "$d" merge-base --is-ancestor "refs/remotes/$rem/main" "${HEAD[$r]}" \
         || die "$r: integration does not contain main (${rem}/main moved). Run make integrate from a branch of $r so integration takes main in, then batch-ship again"

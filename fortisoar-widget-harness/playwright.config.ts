@@ -102,6 +102,8 @@ export default defineConfig({
   // not a retry that hides the symptom. `trace: "retain-on-failure"` captures the
   // failing run directly.
   retries: 0,
+  // Fail once with the fix when the app shell is missing or fsr_src has looped links (instead of one timeout per test).
+  globalSetup: require.resolve("./tests/e2e/_appShellGuard.js"),
   // 2 workers, and crucially each gets its OWN dev server (see webServer below)
   // so they never contend on a single shared Node process. This is what lets us
   // run retries:0 without boot-timeout flakes. Keep workers == webServer count:
