@@ -65,6 +65,23 @@ remote_of() {  # the remote main tracks in repo $1 (origin when unset)
     echo "${r:-origin}"
 }
 
+# safe_link SRC DEST: the one way this script links shared state into a tree. It refuses (rc 1, says why, changes
+# nothing) when SRC does not resolve (a dangling or looping link would be propagated into every tree), when SRC and DEST
+# are the same path (a link onto itself is a loop that destroys the real data once it replaces it), and when DEST is
+# a real file or directory (a link never replaces real data). An existing DEST symlink is repointed.
+_real() { python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1"; }
+safe_link() {
+    local src="$1" dest="$2"
+    [[ -e "$src" ]] || { echo "agent_tree: not linking $dest: $src is missing, dangling or a link loop (run make assets in the shared checkout)" >&2; return 1; }
+    [[ "$(_real "$src")" != "$(_real "$(dirname "$dest")")/$(basename "$dest")" && "$(_real "$src")" != "$(_real "$dest")" ]] \
+        || { echo "agent_tree: refusing to link $dest to itself ($src)" >&2; return 1; }
+    if [[ -e "$dest" || -L "$dest" ]] && [[ ! -L "$dest" ]]; then
+        echo "agent_tree: refusing to replace the real path $dest with a symlink" >&2; return 1
+    fi
+    mkdir -p "$(dirname "$dest")"
+    ln -sfn "$src" "$dest"
+}
+
 cmd_create() {
     local name="${1:?NAME required}"; shift
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "NAME must be [A-Za-z0-9._-]"
@@ -148,7 +165,8 @@ cmd_create() {
     # indexer reads) are linked one by one, so tracked files stay the tree's own.
     local e
     while IFS= read -r e; do
-        e="${e%/}"; [[ -n "$e" && ! -e "$tree/root/$e" ]] && ln -s "$ROOT_SRC/$e" "$tree/root/$e"
+        e="${e%/}"; [[ "$e" == fsr_src ]] && continue   # git lists the whole dir when nothing in it is tracked: never link a directory that is the tree's own
+        [[ -n "$e" && ! -e "$tree/root/$e" && ! -L "$tree/root/$e" ]] && { safe_link "$ROOT_SRC/$e" "$tree/root/$e" || true; }
     done < <(git -C "$ROOT_SRC" ls-files --others --ignored --exclude-standard --directory -- fsr_src 2>/dev/null)
 
     cat > "$tree/agent-tree.env" <<EOF
@@ -168,7 +186,7 @@ EOF
     # `make check`'s local-chat works in a fresh tree without a second venv build.
     if [[ -d "$ROOT_SRC/fortisoar-widget-harness/.venv-localdev" ]]; then
         mkdir -p "$tree/root/fortisoar-widget-harness"
-        ln -sfn "$ROOT_SRC/fortisoar-widget-harness/.venv-localdev" "$tree/root/fortisoar-widget-harness/.venv-localdev"
+        safe_link "$ROOT_SRC/fortisoar-widget-harness/.venv-localdev" "$tree/root/fortisoar-widget-harness/.venv-localdev" || true
     fi
     # The framework and connector commit hooks run <repo>/.venv/bin/python: link each repo's shared
     # venv into its tree (PYTHONPATH above makes it import the tree's framework). A ".venv/" ignore
@@ -177,7 +195,7 @@ EOF
     for r in framework connector; do
         src="$(src_of "$r")"
         [[ -d "$tree/$r" && -d "$src/.venv" ]] || continue
-        [[ -e "$tree/$r/.venv" ]] || ln -s "$src/.venv" "$tree/$r/.venv"
+        [[ -e "$tree/$r/.venv" ]] || safe_link "$src/.venv" "$tree/$r/.venv" || true
         ex="$(git -C "$tree/$r" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
         mkdir -p "$(dirname "$ex")"
         grep -qx '.venv' "$ex" 2>/dev/null || echo '.venv' >> "$ex"
@@ -186,7 +204,7 @@ EOF
         # node_modules per tree: reuse the shared one only when the lockfile is identical.
         local h="$tree/root/fortisoar-widget-harness" sh="$ROOT_SRC/fortisoar-widget-harness"
         if [[ -d "$sh/node_modules" ]] && cmp -s "$sh/pnpm-lock.yaml" "$h/pnpm-lock.yaml"; then
-            ln -sfn "$sh/node_modules" "$h/node_modules"
+            safe_link "$sh/node_modules" "$h/node_modules" || true
         else
             (cd "$h" && pnpm install --frozen-lockfile --silent)
         fi
@@ -369,6 +387,7 @@ cmd_status() {
     done
 }
 case "${1:-}" in
+    link) shift; safe_link "$@" ;;
     create|verify|env|remove|status|selfcheck) c="$1"; shift; "cmd_$c" "$@" ;;
     *) sed -n '2,16p' "$0" >&2; exit 2 ;;
 esac

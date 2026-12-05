@@ -161,16 +161,17 @@ describe("auto-bump", () => {
     expect(infoOf("agenticAssistantMonitor", "integration").version).toBe("1.0.1");
   });
 
-  test("batch-ship runs it as step 0, before the dev-ship, and DRY_RUN=1 only reports", () => {
+  test("batch-ship runs it as step 0b (after main is synced in), before the dev-ship, and DRY_RUN=1 only reports", () => {
     const src = fs.readFileSync(path.join(ROOT, "scripts", "batch_ship.sh"), "utf8");
-    expect(src.indexOf("step 0")).toBeGreaterThan(-1);
-    expect(src.indexOf("auto_bump.py")).toBeLessThan(src.indexOf("dev_ship.sh"));
+    expect(src.indexOf("step 0b")).toBeGreaterThan(-1);
+    expect(src.indexOf("step 0b:")).toBeLessThan(src.indexOf("step 1:"));
+    expect(src.indexOf("step 0:")).toBeLessThan(src.indexOf("step 0b:"));   // main is synced into integration first
     expect(src).toMatch(/auto_bump\.py.*\$\{DRY_RUN:\+--dry-run\}/s);
     change("connector", pkgFile("connector"), "v = 7\n");
     const r = spawnSync("bash", [path.join(ROOT, "scripts", "batch_ship.sh")], { cwd: ROOT, encoding: "utf8", timeout: 120000,
       env: env({ BOX: "box1", DRY_RUN: "1", FSR_TOOL_HOME: ROOT, FSR_DEV_SHIP_DIR: path.join(T, "ds"), FSR_LIVE_SANITY_DIR: path.join(T, "sanity"), FSR_BATCH_DIR: path.join(T, "batch") }) });
     const out = `${r.stdout}${r.stderr}`;
-    expect(out).toMatch(/step 0: bump every stable package/);
+    expect(out).toMatch(/step 0b: bump every stable package/);
     expect(out).toMatch(/0\.6\.1 needs a patch bump[\s\S]*DRY RUN, not bumped/);
     expect(infoOf("connector", "integration").version).toBe("0.6.1");
   });

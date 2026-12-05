@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make batch-ship BOX=<experimental alias>: land everything on `integration` on main, once, as a batch.
 #
-#   0. auto-bump (scripts/auto_bump.py): a stable package (connector, agenticAssistant, agenticAssistantMonitor) whose packaged
+#   0b. auto-bump (scripts/auto_bump.py): a stable package (connector, agenticAssistant, agenticAssistantMonitor) whose packaged
 #      content changed under a version already used for other content gets a patch bump on integration, through the
 #      official bump paths, so the bump is deployed, proved, stamped and promoted with the batch and `make stable` never
 #      refuses "same version, different content". Nobody bumps by hand. DRY_RUN=1 only reports what it would bump.
@@ -19,6 +19,10 @@ set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "batch-ship: $*" >&2; exit 2; }
 say() { echo "batch-ship: $*"; }
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/fetch_retry.sh") || die "could not load fetch_retry.sh from main"
+else . "$HERE/scripts/fetch_retry.sh"; fi
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/integration_sync.sh") || die "could not load integration_sync.sh from main"
+else . "$HERE/scripts/integration_sync.sh"; fi
 [[ -n "${BOX:-}" ]] || die "BOX=<experimental alias> is required (there is no default box and none is picked for you)"
 command -v jq >/dev/null || die "jq is required"
 RFM="bash $HERE/scripts/run_from_main.sh"
@@ -30,12 +34,29 @@ declare -A DIR=() NAME=() HEAD=()
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; if [[ "$(basename "$c")" == .git ]]; then basename "$(dirname "$c")"; else basename "$c"; fi; }
 
-say "step 0: bump every stable package whose content changed under an already-used version"
-if [[ "${FROM_TREE:-}" == 1 ]]; then AB="$HERE/scripts/auto_bump.py"
-else
-    AB="$(mktemp "${TMPDIR:-/tmp}/auto_bump.XXXXXX")"; trap 'rm -f "$AB"' EXIT
-    git -C "$HERE" show "refs/remotes/$(remote_of "$HERE")/main:scripts/auto_bump.py" > "$AB" 2>/dev/null || die "scripts/auto_bump.py is not on main"
+# Step 0: integration must contain main BEFORE anything is deployed (a merge changes the head the box has to run).
+# A clean merge of main into integration is done here, through the pre-push gates; only a real conflict stops.
+if [[ -z "${DRY_RUN:-}" ]]; then
+    for r in "${ROLES[@]}"; do
+        d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
+        rem="$(remote_of "$d")"
+        fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
+        before="$(git -C "$d" rev-parse "refs/remotes/$rem/integration")"
+        rc=0; sync_main_into_integration "$d" "$rem" || rc=$?
+        case $rc in
+            0) [[ "$(git -C "$d" rev-parse "refs/remotes/$rem/integration")" == "$before" ]] || say "step 0: $r: merged ${rem}/main into integration (clean merge, gates passed, pushed)" ;;
+            1) die "$r: integration does not contain main (${rem}/main moved) and main does not merge into it cleanly. Resolve the conflict on integration (merge ${rem}/main into a branch of $r, make integrate), then batch-ship again" ;;
+            *) die "$r: could not push the merge of ${rem}/main into integration (a pre-push gate failed or the push lost a race; read the error above), nothing was deployed" ;;
+        esac
+    done
 fi
+# Step 0b: bump every stable package whose content changed under an already-used version (after main is in integration,
+# before anything is deployed, so the bump is what gets deployed, proved, stamped and promoted).
+say "step 0b: bump every stable package whose content changed under an already-used version"
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then
+    AB="$(mktemp "${TMPDIR:-/tmp}/auto_bump.XXXXXX")"; trap 'rm -f "$AB"' EXIT
+    git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/auto_bump.py" > "$AB" 2>/dev/null || die "scripts/auto_bump.py is not on main"
+else AB="$HERE/scripts/auto_bump.py"; fi
 FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump failed; nothing was deployed or promoted"
 
 if [[ -z "${DRY_RUN:-}" ]]; then
@@ -46,7 +67,7 @@ fi
 for r in "${ROLES[@]}"; do
     d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
     rem="$(remote_of "$d")"
-    GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" main integration || die "$r: could not fetch $rem main and integration"
+    fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
     DIR[$r]="$d"; NAME[$r]="$(name_of "$d")"; HEAD[$r]="$(git -C "$d" rev-parse "refs/remotes/$rem/integration")"
     git -C "$d" merge-base --is-ancestor "refs/remotes/$rem/main" "${HEAD[$r]}" \
         || die "$r: integration does not contain main (${rem}/main moved). Run make integrate from a branch of $r so integration takes main in, then batch-ship again"

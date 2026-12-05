@@ -322,6 +322,7 @@ release: deploy-guard harness-build ## GitHub release for one widget: bump info.
 doctor: ## Preflight: is anything about to make a test result lie? Also warns on docs naming missing targets/paths/variables. (LOCAL=1 no box, RELEASE=1 strict, SANITY=1 adds the ~1-2 min live sanity pass: re-check a box without pushing; STAMP=<repo dir>[:<dir>] also stamps those checkouts)
 	$(if $(LOCAL),,$(require_box))
 	@$(RFM) hooks_central.sh check
+	@python3 scripts/fsr_src_check.py --root "$(CURDIR)"
 	@python3 scripts/drift_check.py --connector "$(CONN_REPO)" --framework "$(FW_REPO)"
 	@$(MAKE) --no-print-directory -C $(CONN_REPO) doctor $(_FWD_BOX)
 	@$(if $(SANITY),$(if $(LOCAL),echo "doctor: SANITY=1 needs a box (drop LOCAL=1)"; exit 2,BOX="$(RESOLVED_BOX)" CONN_REPO="$(CONN_REPO)" WIDGETS="$(WIDGETS)" WIDGETS_SRC="$(WIDGETS_SRC_GIVEN)" LIVE_SANITY_STAMP_REPOS="$(STAMP)" $(RFM) live-sanity.sh),true)

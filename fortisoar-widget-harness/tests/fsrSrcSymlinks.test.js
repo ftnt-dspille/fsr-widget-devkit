@@ -25,7 +25,7 @@ test("no symlink is tracked in this repo, and none points at an absolute path or
 });
 
 describe("the ignore rules cover links that agent trees create under fsr_src", () => {
-  const NAMES = ["app_min", "widgets", "widgets-extracted", "templates-extracted", "controllers-extracted"];
+  const NAMES = ["app.unmin.js", "app_min", "widgets", "widgets-extracted", "templates-extracted", "controllers-extracted"];
   test.each(NAMES)("a symlink named fsr_src/%s is ignored, so git add -A can never commit it", (name) => {
     const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fsrsrc-")));
     try {
