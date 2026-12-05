@@ -73,6 +73,7 @@ beforeEach(() => {
   fs.rmSync(path.join(T, "calls.log"), { force: true });
   for (const n of NAMES) {   // remote integration and main, and the tree's local main, back to the base commit
     execFileSync("git", ["--git-dir", remote(n), "update-ref", "refs/heads/integration", BASE[n]], { env: GITENV });
+    execFileSync("git", ["--git-dir", remote(n), "update-ref", "refs/heads/main", BASE[n]], { env: GITENV });
     git(clone(n), "update-ref", "refs/heads/main", BASE[n]);
   }
 });
@@ -262,6 +263,31 @@ describe("make batch-ship", () => {
     fs.writeFileSync(path.join(T, "sanity", "root", `${heads.root}.json`), JSON.stringify({ verdict: "PARTIAL", dirty: false, box: "box1" }));
     const partial = batch({ DRY_RUN: "1" }); expect(partial.code).not.toBe(0); expect(partial.out).toMatch(/root: the live-sanity stamp .* is not a clean VERIFIED one from box1 \(verdict PARTIAL/);
     expect(mainHeads()).toEqual(NAMES.map((n) => BASE[n]));
+    expect(fs.existsSync(path.join(T, "batch", "stamp.json"))).toBe(false);
+  });
+  test("main moved past integration with a clean merge: batch-ship merges main into integration itself, deploys that head, and promotes", () => {
+    for (const n of NAMES) advance(n);
+    // main moves in framework (a different file, so the merge is clean)
+    git(seed("framework"), "checkout", "-q", "-B", "mv", BASE.framework); put(seed("framework"), "main-only.txt", "m\n");
+    git(seed("framework"), "add", "main-only.txt"); git(seed("framework"), "commit", "-qm", "main moves");
+    const newMain = git(seed("framework"), "rev-parse", "HEAD"); git(seed("framework"), "push", "-q", "origin", `${newMain}:refs/heads/main`);
+    const r = batch({ PATH: `${path.join(T, "bin")}:${process.env.PATH}` });
+    expect(r.out).toMatch(/step 0: framework: merged \w+\/main into integration/);
+    expect(r.out).toMatch(/done: integration is on main in all five repos/);
+    expect(r.code).toBe(0);
+    const merged = git(clone("framework"), "rev-parse", "refs/heads/main");
+    expect(git(clone("framework"), "merge-base", "--is-ancestor", newMain, merged) === "" ).toBe(true);
+    expect(git(clone("framework"), "show", `${merged}:main-only.txt`)).toBe("m");
+  });
+  test("main moved past integration with a real conflict: batch-ship stops, names the repo, deploys and promotes nothing", () => {
+    advance("framework", "same.txt");
+    git(seed("framework"), "checkout", "-q", "-B", "mv2", BASE.framework); put(seed("framework"), "same.txt", "different\n");
+    git(seed("framework"), "add", "same.txt"); git(seed("framework"), "commit", "-qm", "conflicting main");
+    git(seed("framework"), "push", "-q", "origin", "HEAD:refs/heads/main");
+    const r = batch({ PATH: `${path.join(T, "bin")}:${process.env.PATH}` });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/framework: integration does not contain main .* does not merge into it cleanly/);
+    expect(calls()).toEqual([]);
     expect(fs.existsSync(path.join(T, "batch", "stamp.json"))).toBe(false);
   });
   test("deploys, writes ONE batch stamp naming all five heads, then promotes integration to main in every repo, framework first", () => {

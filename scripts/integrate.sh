@@ -15,18 +15,12 @@ die() { echo "integrate: $*" >&2; exit 2; }
 say() { echo "integrate: $*"; }
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; if [[ "$(basename "$c")" == .git ]]; then basename "$(dirname "$c")"; else basename "$c"; fi; }
-fetch() { GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$1" fetch -q "$2" "${@:3}" 2>/dev/null; }
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/fetch_retry.sh") || die "could not load fetch_retry.sh from main"
+else . "$HERE/scripts/fetch_retry.sh"; fi
+fetch() { fetch_retry "$@" 2>/dev/null; }
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/integration_sync.sh") || die "could not load integration_sync.sh from main"
+else . "$HERE/scripts/integration_sync.sh"; fi
 
-# push_head <repo> <remote> <sha>: from a detached worktree at the sha, so the repo's pre-push gate sees that code
-push_head() {
-    local d="$1" rem="$2" sha="$3" pw rc
-    pw="$(mktemp -d "${TMPDIR:-/tmp}/integrate-push.XXXXXX")"
-    git -C "$d" worktree add -q --detach "$pw/t" "$sha" >/dev/null 2>&1 || { rm -rf "$pw"; return 1; }
-    local venv="$d/.venv"; [[ -d "$venv" ]] && ln -s "$venv" "$pw/t/.venv"
-    PREPUSH_PER_CHANGE=1 git -C "$pw/t" push -q "$rem" "$sha:refs/heads/integration"; rc=$?
-    git -C "$d" worktree remove --force "$pw/t" >/dev/null 2>&1 || true; rm -rf "$pw"
-    return $rc
-}
 
 integrate_one() {  # integrate_one <repo dir>
     local d="$1" name br rem head try=0 tmp wt tip
