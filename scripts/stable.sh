@@ -17,9 +17,9 @@
 #   3b. BEFORE any build or upload, ONE pass finds everything that blocks: release-check (keyed on what the mains
 #      SHIP, so a tooling or fixture move keeps it), every artifact against the box (same version with different
 #      content), and the guard.
-#      Anything that blocks is printed as a COMPLETE list with the one command for each: bump.sh for a version
-#      conflict, make batch-ship for a head without a VERIFIED experimental-box stamp (batch-ship's dev-ship
-#      stamps exactly the heads that reach main).
+#      Anything that blocks is printed as a COMPLETE list with the one command for each: make batch-ship for a
+#      version conflict (its auto-bump step patch-bumps the package) and for a head without a VERIFIED
+#      experimental-box stamp (batch-ship's dev-ship stamps exactly the heads that reach main).
 #   4. build + install (scripts/stable_install.py; idempotent per box and heads)
 #   5. live sanity on the box, stamping the five heads it just verified
 #
@@ -89,7 +89,7 @@ report() {  # the COMPLETE list of what blocks, each with its one command
         while IFS= read -r c; do
             n=$((n+1)); echo "  $n. $c" >&2
         done < <(printf '%s' "$CONFLICTS" | jq -r '.[] | .message')
-        echo "     Fix: bump the connector with  bash scripts/bump.sh <connector repo> patch  (a widget: its own CLI, see bump.sh), make integrate, make batch-ship BOX=<experimental alias>, then make stable again" >&2
+        echo "     Fix: make batch-ship BOX=<experimental alias>  (it patch-bumps each package whose content changed under its version, proves and promotes the bump), then make stable again. A package no record explains: FORCE_BUMP=conn,agenticAssistant,agenticAssistantMonitor make batch-ship BOX=<alias> (any of them)" >&2
     fi
     while IFS= read -r c; do
         n=$((n+1)); echo "  $n. $c" >&2

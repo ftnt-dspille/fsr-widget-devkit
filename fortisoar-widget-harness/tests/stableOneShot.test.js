@@ -31,17 +31,18 @@ INSTALL_ENV env | grep '^DIST_STABLE='`], { encoding: "utf8", env: { PATH: proce
     expect(STABLE).toMatch(/Everything that blocks BOX=\$BOX, with the one command for each/);
   });
 
-  test("a blocker names its fix: bump.sh for a version conflict, batch-ship for a head with no experimental-box proof", () => {
-    expect(STABLE).toContain("scripts/bump.sh");
+  test("a blocker names its fix: batch-ship (whose auto-bump step bumps) for a version conflict and for a head with no experimental-box proof; no hand bump", () => {
+    expect(STABLE).not.toContain("scripts/bump.sh");
+    expect(STABLE).toMatch(/Fix: make batch-ship BOX=<experimental alias>.*patch-bumps each package/);
     expect(STABLE).toContain("make batch-ship BOX=<experimental alias>");
   });
 
   test("it no longer bumps, re-proves or leases, and the recipe passes no BUMP", () => {
-    expect(STABLE).not.toMatch(/stable_bump|stable_prove|\blease|box-lease|BUMP/);
+    expect(STABLE).not.toMatch(/stable_bump|stable_prove|\blease|box-lease|\bBUMP\b/);
     expect(fs.existsSync(path.join(SCRIPTS, "stable_bump.sh"))).toBe(false);
     expect(fs.existsSync(path.join(SCRIPTS, "stable_prove.sh"))).toBe(false);
     const env = { ...process.env }; delete env.MAKELEVEL; delete env.BUMP;
     const r = spawnSync("make", ["-n", "-C", path.join(SCRIPTS, ".."), "stable", "BOX=81"], { encoding: "utf8", env });
-    expect(`${r.stdout}${r.stderr}`).not.toMatch(/BUMP/);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/\bBUMP\b/);
   });
 });

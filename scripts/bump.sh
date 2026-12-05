@@ -3,7 +3,8 @@
 #
 # One version-only commit on the CURRENT branch of the connector repo: info.json version plus a release-notes
 # entry, the same arithmetic (preflight_version.apply_bump) and targeted rewrite as the connector's deploy.sh,
-# so version and notes cannot drift. For a stable box that must take code whose version did not change
+# so version and notes cannot drift. make batch-ship calls it itself (scripts/auto_bump.py) for a package whose
+# content changed under its version, so nobody runs it by hand before a stable install. For a stable box that must take code whose version did not change
 # (make stable names the artifact). Then make integrate, make batch-ship. A widget bumps with its own CLI
 # (node fortisoar-widget-harness/scripts/widget.js bump <widget> --bump <level>) and a commit "Bump to <v>".
 set -euo pipefail

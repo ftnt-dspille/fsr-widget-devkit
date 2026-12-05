@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # make batch-ship BOX=<experimental alias>: land everything on `integration` on main, once, as a batch.
 #
+#   0. auto-bump (scripts/auto_bump.py): a stable package (connector, agenticAssistant, agenticAssistantMonitor) whose packaged
+#      content changed under a version already used for other content gets a patch bump on integration, through the
+#      official bump paths, so the bump is deployed, proved, stamped and promoted with the batch and `make stable` never
+#      refuses "same version, different content". Nobody bumps by hand. DRY_RUN=1 only reports what it would bump.
 #   1. dev-ship the integration heads to BOX (scripts/dev_ship.sh: additive deploy, recycle, live sanity once)
 #   2. require live sanity VERIFIED on every head, on BOX, and the heads unchanged since the deploy
 #   3. require the repo's required CI green on every head (promote's own gate, no merge)
@@ -25,6 +29,14 @@ ROLES=(framework conn agenticAssistant agenticAssistantMonitor root)
 declare -A DIR=() NAME=() HEAD=()
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; if [[ "$(basename "$c")" == .git ]]; then basename "$(dirname "$c")"; else basename "$c"; fi; }
+
+say "step 0: bump every stable package whose content changed under an already-used version"
+if [[ "${FROM_TREE:-}" == 1 ]]; then AB="$HERE/scripts/auto_bump.py"
+else
+    AB="$(mktemp "${TMPDIR:-/tmp}/auto_bump.XXXXXX")"; trap 'rm -f "$AB"' EXIT
+    git -C "$HERE" show "refs/remotes/$(remote_of "$HERE")/main:scripts/auto_bump.py" > "$AB" 2>/dev/null || die "scripts/auto_bump.py is not on main"
+fi
+FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump failed; nothing was deployed or promoted"
 
 if [[ -z "${DRY_RUN:-}" ]]; then
     say "step 1: dev-ship the integration heads to $BOX"
