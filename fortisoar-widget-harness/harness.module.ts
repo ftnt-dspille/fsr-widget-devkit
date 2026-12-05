@@ -909,6 +909,31 @@
   // and listed in HARNESS_VENDOR_DEPS. Don't stub here — would shadow the
   // real implementation and break $resource(API.QUERY+...).save() calls.
 
+  // API: provided by SOAR's app.unmin.js — the endpoint-constants service
+  // the certified c3Charts widget injects (API.QUERY is the /api/query/ base
+  // its $resource/$http calls concatenate a module name onto). The bundle
+  // scrape misses it, so the stub keeps the local mount injectable; only the
+  // constant widgets actually use is provided — unknown ones stay undefined
+  // rather than silently pointing at the wrong endpoint.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic API stub
+  regFactory(app, "API", [], function (): any {
+    return { QUERY: "/api/query/" };
+  });
+
+  // SORT_ORDER: provided by SOAR's app.unmin.js -- the sort-direction options
+  // the certified c3Charts edit dialog binds its radio group to
+  // (data-ng-repeat="order in SORT_ORDER", each {label, value}); the chosen
+  // value becomes the `direction` of the chart's query sort clause, so the
+  // values are SOAR query sort directions (Asc/Desc), the labels are the
+  // local mount's own wording.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic SORT_ORDER stub
+  regFactory(app, "SORT_ORDER", [], function (): any {
+    return [
+      { label: "Ascending", value: "Asc" },
+      { label: "Descending", value: "Desc" },
+    ];
+  });
+
   // chartService: real implementation lives in the c3charts widgetAssets/
   // bundle that SOAR loads at runtime; the harness doesn't load widget
   // assets, so register a stub that satisfies the injector.
