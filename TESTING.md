@@ -160,6 +160,16 @@ re-check writes no stamp (it pushed nothing). Reader for merge gates:
 `node fortisoar-widget-harness/scripts/live-sanity/stamp.js status --repo <r> --sha <sha>`
 exits 0 only for a clean VERIFIED stamp.
 
+## Box call patience (one policy)
+
+Every call that reaches a box (doctor, verify_workers, the stable install's worker check, the
+live sanity) goes through one policy: `connector/scripts/box_policy.json`, applied by
+`connector/scripts/box_patience.py`. A transient failure (client timeout, a 502/503/504 from the
+gateway) is retried with backoff up to the deadline (several minutes). A box that answers only
+after retries is a WARN ("slow but healthy"), never a FAIL. A synchronous `chat_turn` is never
+used by a check: the turn is submitted detached and polled (`chat_poll`), because the gateway
+cuts a held-open request with a 504. Do not add a fixed short timeout on a box call.
+
 ## Guardrails
 
 Claude Code sets `CLAUDECODE=1` in every shell it spawns. Under it, the rules below

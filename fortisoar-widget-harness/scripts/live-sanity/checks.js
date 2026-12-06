@@ -35,16 +35,28 @@ function sh(cmd, args, { env, cwd, timeoutMs = 240000 } = {}) {
   });
 }
 
+// The box patience policy: ONE source, the connector's scripts/box_policy.json (read by
+// scripts/box_patience.py too). A box call may be slow but healthy, so its ceiling is the policy
+// deadline plus one call (a retry can start just before the deadline) plus headroom. Fixed short
+// timeouts here used to fail a healthy box (a 120 s cap on a health check that takes ~44 s loaded).
+function boxPolicy(ctx) {
+  return JSON.parse(fs.readFileSync(path.join(ctx.connRepo, "scripts", "box_policy.json"), "utf8"));
+}
+function boxTimeoutMs(ctx) {
+  const pol = boxPolicy(ctx);
+  return Math.round((pol.deadline_s + pol.call_timeout_s + 30) * 1000);
+}
+
 // Run named checks of the connector repo's live_integration.py and map its
-// PASS/FAIL/SKIP/BLOCKED row for `name` onto ours.
-async function connectorCheck(ctx, name, timeoutMs = 240000) {
+// PASS/FAIL/SKIP/WARN/BLOCKED row for `name` onto ours. WARN = healthy but slow.
+async function connectorCheck(ctx, name, timeoutMs = boxTimeoutMs(ctx)) {
   const r = await sh(ctx.connPy, ["live_integration.py", "--only", name], {
     cwd: path.join(ctx.connRepo, "scripts"), env: ctx.connEnv, timeoutMs,
   });
-  const row = r.out.split("\n").find((l) => new RegExp(`^\\s+\\S\\s+${name}\\s+(PASS|FAIL|SKIP|BLOCKED)`).test(l));
+  const row = r.out.split("\n").find((l) => new RegExp(`^\\s+\\S\\s+${name}\\s+(PASS|FAIL|SKIP|WARN|BLOCKED)`).test(l));
   if (!row) return { status: "FAIL", detail: `no result row (exit ${r.code}): ${tail(r.out)}` };
-  const m = row.match(new RegExp(`${name}\\s+(PASS|FAIL|SKIP|BLOCKED)\\s*(.*)$`));
-  const status = m[1] === "PASS" ? "PASS" : m[1] === "FAIL" ? "FAIL" : "SKIP";
+  const m = row.match(new RegExp(`${name}\\s+(PASS|FAIL|SKIP|WARN|BLOCKED)\\s*(.*)$`));
+  const status = m[1] === "PASS" ? "PASS" : m[1] === "FAIL" ? "FAIL" : m[1] === "WARN" ? "WARN" : "SKIP";
   return { status, detail: m[2].trim().slice(0, 240) };
 }
 
@@ -76,23 +88,25 @@ const REGISTRY = [
   {
     name: "connector_health", lane: "api",
     // health_check on the box's DEFAULT config: logged in, config usable, LLM reachable.
-    run: (ctx) => connectorCheck(ctx, "health", 120000),
+    run: (ctx) => connectorCheck(ctx, "health"),
   },
   {
     name: "workers", lane: "api",
     run: async (ctx) => {
       const r = await sh(ctx.connPy, ["verify_workers.py", "--version", ctx.box.connectorVersion,
-        "--max-calls", "60", "--settle", "15", "--recycle", "-q"], { cwd: path.join(ctx.connRepo, "scripts"), env: ctx.connEnv, timeoutMs: 480000 });
-      return r.code === 0
-        ? { status: "PASS", detail: `every worker on ${ctx.box.connectorVersion}` }
-        : { status: "FAIL", detail: tail(r.out, 240) };
+        "--max-calls", "60", "--settle", "15", "--recycle", "-q"], { cwd: path.join(ctx.connRepo, "scripts"), env: ctx.connEnv, timeoutMs: boxTimeoutMs(ctx) });
+      if (r.code !== 0) return { status: "FAIL", detail: tail(r.out, 240) };
+      const slow = /WARN: \d+ health probe\(s\) slow but healthy/.test(r.out);
+      return { status: slow ? "WARN" : "PASS",
+        detail: `every worker on ${ctx.box.connectorVersion}${slow ? " (some health probes slow but healthy)" : ""}` };
     },
   },
   {
     name: "chat_turn", lane: "api", widgets: [ASSISTANT],
     // ONE real turn on the default config: a tool call must read a real record
-    // and the answer must quote its name (connector check sanity_record_lookup).
-    run: (ctx) => connectorCheck(ctx, "sanity_record_lookup", 300000),
+    // and the answer must quote its name (connector check sanity_record_lookup). That check
+    // runs the DETACHED submit + chat_poll path, so no request is held open past the gateway's limit.
+    run: (ctx) => connectorCheck(ctx, "sanity_record_lookup"),
   },
   {
     name: "widget_versions", lane: "ui",
@@ -220,4 +234,4 @@ function selectChecks(registry, widgets) {
   return live.filter((c) => !c.widgets || c.widgets.some((w) => widgets.includes(w)));
 }
 
-module.exports = { REGISTRY, selectChecks, ASSISTANT, MONITOR, sh };
+module.exports = { REGISTRY, selectChecks, ASSISTANT, MONITOR, sh, boxPolicy, boxTimeoutMs };
