@@ -13,14 +13,17 @@
 const PASS = "PASS";
 const FAIL = "FAIL";
 const SKIP = "SKIP";
+// WARN: healthy but slow (answered after retries, inside the box patience policy). It counts as a
+// pass, with its detail shown; it is never a failure and never "not run".
+const WARN = "WARN";
 
 function computeVerdict(results) {
   const list = Array.isArray(results) ? results : [];
   const failed = list.filter((r) => r.status === FAIL);
-  // Anything that is not an explicit PASS or FAIL is treated as not run: an
+  // Anything that is not an explicit PASS, WARN or FAIL is treated as not run: an
   // unknown status must never count toward VERIFIED.
-  const notRun = list.filter((r) => r.status !== PASS && r.status !== FAIL);
-  const passed = list.filter((r) => r.status === PASS);
+  const notRun = list.filter((r) => r.status !== PASS && r.status !== WARN && r.status !== FAIL);
+  const passed = list.filter((r) => r.status === PASS || r.status === WARN);
   let verdict;
   // No check passed (empty run, or everything skipped) proves nothing: FAIL.
   if (failed.length || !passed.length) verdict = "FAIL";
@@ -36,7 +39,7 @@ function computeVerdict(results) {
 }
 
 function formatReport(results, v, { box, seconds } = {}) {
-  const mark = { PASS: "ok  ", FAIL: "FAIL", SKIP: "skip" };
+  const mark = { PASS: "ok  ", WARN: "warn", FAIL: "FAIL", SKIP: "skip" };
   const lines = [];
   for (const r of results) {
     const t = r.ms != null ? ` (${(r.ms / 1000).toFixed(1)}s)` : "";
@@ -53,4 +56,4 @@ function formatReport(results, v, { box, seconds } = {}) {
   return lines.join("\n");
 }
 
-module.exports = { computeVerdict, formatReport, PASS, FAIL, SKIP };
+module.exports = { computeVerdict, formatReport, PASS, FAIL, SKIP, WARN };
