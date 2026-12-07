@@ -18,6 +18,9 @@
 #
 # Deploy mechanics are the existing ones: connector + framework through the connector's dev_push.sh, a
 # widget through the harness ship.sh, then scripts/live-sanity.sh once for all five (it stamps each head).
+# BATCH_EXTRA_WIDGETS=a,b (set by batch-ship WIDGETS=) adds those widget repos of BATCH_WIDGETS_SRC (default: this
+# root's widgets-src) to the same integration tree: their integration heads are fetched, additive-checked, deployed
+# with ship.sh, recorded and stamped by live sanity like the widgets above. Unset, nothing changes.
 # DEV_SHIP_SKIP_DEPLOY=1 (test hook) stops after the checks and the state read. Exit: 0 VERIFIED or PARTIAL.
 set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -74,6 +77,21 @@ if [[ ! -f "$TREE/agent-tree.json" ]]; then
     AT create "$TREE_NAME" framework=integration connector=integration root=integration \
         agenticAssistant=integration agenticAssistantMonitor=integration >/dev/null || die "could not create the integration tree (does every repo have an integration branch? bash scripts/integrate.sh init)"
 fi
+# The opt-in widget repos (batch-ship WIDGETS=): a worktree of each in the integration tree, then the same fetch,
+# additive check and deploy as the widgets above. Nothing is added unless batch-ship named it.
+EXTRA=(); if [[ -n "${BATCH_EXTRA_WIDGETS:-}" ]]; then IFS=, read -ra EXTRA <<< "$BATCH_EXTRA_WIDGETS"; fi
+WSRC="${BATCH_WIDGETS_SRC:-$(bash "$HERE/scripts/repo_paths.sh" root)/widgets-src}"
+for w in "${EXTRA[@]}"; do
+    [[ -e "$WSRC/$w/.git" ]] || die "$w: no widget repo at $WSRC/$w"
+    src_rem="$(git -C "$WSRC/$w" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; src_rem="${src_rem:-origin}"
+    GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$WSRC/$w" fetch -q "$src_rem" integration 2>/dev/null || die "$w: could not fetch $src_rem/integration"
+    if [[ ! -e "$TREE/root/widgets-src/$w/.git" ]]; then
+        mkdir -p "$TREE/root/widgets-src"
+        git -C "$WSRC/$w" worktree prune
+        git -C "$WSRC/$w" worktree add -q --detach "$TREE/root/widgets-src/$w" "refs/remotes/$src_rem/integration" || die "$w: could not make its tree worktree"
+    fi
+    REPOS+=("$w")
+done
 declare -A HEAD=() OLD=()
 for r in "${REPOS[@]}"; do
     d="$(dest "$r")"; rem="$(git -C "$d" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; rem="${rem:-origin}"
@@ -111,7 +129,7 @@ if [[ "${HEAD[connector]}" != "${OLD[connector]}" || "${HEAD[framework]}" != "${
     ( eval "$(AT env "$TREE_NAME")"; cd "$TREE/connector" && SKIP_LIVE_SANITY=1 SKIP_LIVE_SANITY_REASON="dev-ship runs live sanity once after every repo is deployed" BOX="$BOX" FSR_SRC="$TREE/framework" bash scripts/dev_push.sh ) || deploy_rc=1
 else say "connector and framework are already at integration on $BOX"; fi
 if [[ "${HEAD[root]}" != "${OLD[root]}" && -f "$TREE/root/fortisoar-widget-harness/package.json" ]]; then ( cd "$TREE/root/fortisoar-widget-harness" && pnpm -s build >/dev/null ) || deploy_rc=1; fi
-for w in agenticAssistant agenticAssistantMonitor; do
+for w in agenticAssistant agenticAssistantMonitor "${EXTRA[@]}"; do
     (( deploy_rc == 0 )) || break
     [[ "${HEAD[$w]}" != "${OLD[$w]}" ]] || { say "$w is already at integration on $BOX"; continue; }
     say "widget $w ${HEAD[$w]:0:9} -> $BOX"
@@ -122,6 +140,7 @@ if (( deploy_rc == 0 )); then
     # Same file and top-level keys as ever (box + one sha per repo), plus the box_record.sh meta that names who deployed what.
     br_write_integration "framework=${HEAD[framework]}" "connector=${HEAD[connector]}" "agenticAssistant=${HEAD[agenticAssistant]}" \
         "agenticAssistantMonitor=${HEAD[agenticAssistantMonitor]}" "root=${HEAD[root]}" || die "could not write the per-box record"
+    (( ${#EXTRA[@]} )) && { br_write_integration $(for w in "${EXTRA[@]}"; do printf '%s=%s ' "$w" "${HEAD[$w]}"; done) || die "could not write the per-box record"; }
 else
     die "a deploy step failed; the box state is unknown, so ${STATE##*/} was left as it was. Read the error above"
 fi
@@ -129,7 +148,10 @@ fi
 # --- live sanity, once, for everything deployed -------------------------------------------------
 say "live sanity on $BOX"
 STAMPS="$TREE/root:$TREE/framework:$TREE/connector:$TREE/root/widgets-src/agenticAssistant:$TREE/root/widgets-src/agenticAssistantMonitor"
-FSR_TOOL_HOME="$TREE/root" BOX="$BOX" CONN_REPO="$TREE/connector" WIDGETS_SRC="$TREE/root/widgets-src" LIVE_SANITY_STAMP_REPOS="$STAMPS" \
+LS_SCOPE=()
+for w in "${EXTRA[@]}"; do STAMPS+=":$TREE/root/widgets-src/$w"; done
+if (( ${#EXTRA[@]} )); then LS_SCOPE=("WIDGETS=agenticAssistant,agenticAssistantMonitor,$(IFS=,; echo "${EXTRA[*]}")"); fi
+env "${LS_SCOPE[@]}" FSR_TOOL_HOME="$TREE/root" BOX="$BOX" CONN_REPO="$TREE/connector" WIDGETS_SRC="$TREE/root/widgets-src" LIVE_SANITY_STAMP_REPOS="$STAMPS" \
     bash "$TREE/root/scripts/live-sanity.sh"; rc=$?
 say "done in $((SECONDS - T0))s (live sanity rc $rc)"
 exit "$rc"

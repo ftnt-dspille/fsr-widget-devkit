@@ -29,17 +29,25 @@ integrate_one() {  # integrate_one <repo dir>
     case "$br" in main|integration) die "$name is on $br: integrate a feature branch" ;; esac
     [[ -z "$(git -C "$d" status --porcelain --untracked-files=no)" ]] || die "$name has uncommitted changes to tracked files: commit them (integrate merges a commit)"
     rem="$(remote_of "$d")"; head="$(git -C "$d" rev-parse HEAD)"
+    # A repo whose remote has no main yet (a widget repo before its first promote): its integration starts at the
+    # branch head, and merges with main are skipped until main exists. Its first main comes from promote.
+    has_main=0; GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" ls-remote --exit-code --heads "$rem" main >/dev/null 2>&1 && has_main=1
+    if (( ! has_main )) && ! GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" ls-remote --exit-code --heads "$rem" integration >/dev/null 2>&1; then
+        push_head "$d" "$rem" "$head" && { say "$name: $rem has no main yet; created $rem/integration at $(git -C "$d" rev-parse --short "$head") from $br"; return 0; }
+        die "$name: could not create $rem/integration"
+    fi
     while (( try < 5 )); do
         try=$((try + 1))
         GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" ls-remote --exit-code --heads "$rem" integration >/dev/null 2>&1 \
             || die "$name: $rem has no integration branch yet (the owner creates it once: bash scripts/integrate.sh init)"
-        fetch "$d" "$rem" main integration || die "$name: could not fetch $rem main and integration"
+        if (( has_main )); then fetch "$d" "$rem" main integration || die "$name: could not fetch $rem main and integration"
+        else fetch "$d" "$rem" integration || die "$name: could not fetch $rem integration"; fi
         if git -C "$d" merge-base --is-ancestor "$head" "refs/remotes/$rem/integration"; then
             say "$name: $br ($(git -C "$d" rev-parse --short "$head")) is already in $rem/integration"; return 0
         fi
         tmp="$(mktemp -d "${TMPDIR:-/tmp}/integrate.XXXXXX")"; wt="$tmp/wt"
         git -C "$d" worktree add -q --detach "$wt" "refs/remotes/$rem/integration" >/dev/null 2>&1 || { rm -rf "$tmp"; die "$name: could not make a temporary worktree"; }
-        if ! git -C "$wt" merge-base --is-ancestor "refs/remotes/$rem/main" HEAD; then
+        if (( has_main )) && ! git -C "$wt" merge-base --is-ancestor "refs/remotes/$rem/main" HEAD; then
             git -C "$wt" merge -q --no-ff --no-edit -m "Merge main into integration" "refs/remotes/$rem/main" >/dev/null 2>&1 \
                 || { git -C "$wt" merge --abort >/dev/null 2>&1; git -C "$d" worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmp"
                      die "$name: main does not merge into integration cleanly; the owner resolves that on integration"; }

@@ -36,6 +36,16 @@ function advance(n, f = "x.txt", from = BASE[n]) {
 }
 const side = (n) => { git(seed(n), "checkout", "-q", "-B", "side", BASE[n]); put(seed(n), "side.txt", "s\n"); git(seed(n), "add", "side.txt"); git(seed(n), "commit", "-qm", "side"); const s = git(seed(n), "rev-parse", "HEAD"); git(seed(n), "push", "-qf", "origin", "side"); return s; };
 const state = () => JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8"));
+// the opt-in widget repo (batch-ship WIDGETS=): its remote has an integration branch and NO main yet
+const WID = "soarx";
+const WSRC = () => path.join(T, "wsrc");
+const wclone = () => path.join(WSRC(), WID);
+const wremote = () => path.join(T, "remotes", `${WID}.git`);
+let WBASE;
+function advanceWidget(from = WBASE) {
+  git(wclone(), "checkout", "-q", "-B", "adv-w", from); put(wclone(), "w.txt", `${Date.now()}\n`); git(wclone(), "add", "w.txt"); git(wclone(), "commit", "-qm", "adv w");
+  const sha = git(wclone(), "rev-parse", "HEAD"); git(wclone(), "push", "-qf", "origin", `${sha}:refs/heads/integration`); return sha;
+}
 
 beforeAll(() => {
   T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "devloop-")));
@@ -66,6 +76,16 @@ beforeAll(() => {
     execFileSync("git", ["clone", "-q", remote(n), clone(n)], { env: GITENV });
   }
   fs.writeFileSync(path.join(TREE, "agent-tree.json"), "{}\n"); fs.writeFileSync(path.join(TREE, "agent-tree.env"), "export DEVLOOP_FIXTURE=1\n");
+  // the widget repo: a remote with integration only, and a local clone of it (the batch's widgets-src entry)
+  execFileSync("git", ["init", "-q", "--bare", wremote()], { env: GITENV });
+  fs.mkdirSync(path.join(T, "seed", WID), { recursive: true });
+  git(path.join(T, "seed", WID), "init", "-q", "-b", "feat/x"); put(path.join(T, "seed", WID), "README.md", "soarx\n");
+  git(path.join(T, "seed", WID), "add", "-A"); git(path.join(T, "seed", WID), "commit", "-qm", "base");
+  git(path.join(T, "seed", WID), "remote", "add", "origin", wremote()); git(path.join(T, "seed", WID), "push", "-q", "origin", "feat/x:refs/heads/integration");
+  WBASE = git(path.join(T, "seed", WID), "rev-parse", "HEAD");
+  fs.mkdirSync(WSRC(), { recursive: true });
+  execFileSync("git", ["clone", "-q", wremote(), wclone()], { env: GITENV, stdio: "ignore" });
+  git(wclone(), "checkout", "-q", "-B", "feat/x", "refs/remotes/origin/integration");
 }, 120000);
 afterAll(() => fs.rmSync(T, { recursive: true, force: true }));
 beforeEach(() => {
@@ -299,6 +319,63 @@ describe("make batch-ship", () => {
     expect(stamp).toMatchObject({ box: "box1", verdict: "VERIFIED" });
     expect(stamp.heads).toEqual(["framework", "connector", "agenticAssistant", "agenticAssistantMonitor", "root"].map((n) => heads[n]));
     expect(mainHeads()).toEqual(NAMES.map((n) => heads[n]));
+  });
+});
+
+describe("make batch-ship WIDGETS=", () => {
+  const batch = (extra = {}) => run("batch_ship.sh", [], { BOX: "box1", BATCH_WIDGETS_SRC: WSRC(), ...extra });
+  beforeEach(() => {   // the widget repo: integration back to its base, no main anywhere, no local main
+    execFileSync("git", ["--git-dir", wremote(), "update-ref", "refs/heads/integration", WBASE], { env: GITENV });
+    execFileSync("git", ["--git-dir", wremote(), "update-ref", "-d", "refs/heads/main"], { env: GITENV, stdio: "ignore" });
+    git(wclone(), "fetch", "-q", "--prune", "origin");
+    git(wclone(), "update-ref", "-d", "refs/heads/main");
+    git(wclone(), "update-ref", "refs/heads/feat/x", WBASE);
+  });
+  const wmain = () => { try { return git(wremote(), "rev-parse", "refs/heads/main"); } catch { return ""; } };
+
+  test("a name that is a role, or not a widget repo, is refused before anything is deployed", () => {
+    const role = batch({ BATCH_WIDGETS: "root", DRY_RUN: "1" });
+    expect(role.code).not.toBe(0); expect(role.out).toMatch(/'root' is a role/);
+    const none = batch({ BATCH_WIDGETS: "nosuchwidget", DRY_RUN: "1" });
+    expect(none.code).not.toBe(0); expect(none.out).toMatch(/no widget repo nosuchwidget/);
+    expect(calls()).toEqual([]);
+    expect(fs.existsSync(path.join(T, "ds", "box1.json"))).toBe(false);
+  });
+
+  test("dev-ship deploys the widget's integration head with the roles: ship, recorded per key, and live-stamped", () => {
+    for (const n of NAMES) advance(n);
+    const wHead = advanceWidget();
+    const r = run("dev_ship.sh", [], { BOX: "box1", BATCH_EXTRA_WIDGETS: WID, BATCH_WIDGETS_SRC: WSRC() });
+    expect(r.code).toBe(0);
+    expect(calls()).toEqual(expect.arrayContaining([`ship ${WID}`]));
+    expect(state()[WID]).toBe(wHead);
+    expect(fs.existsSync(path.join(T, "sanity", WID, `${wHead}.json`))).toBe(true);
+    expect(fs.existsSync(path.join(T, "trees", "devship", "root", "widgets-src", WID, ".git"))).toBe(true);
+    // the next deploy with nothing new for the widget does not ship it again
+    fs.writeFileSync(path.join(T, "calls.log"), "");
+    expect(run("dev_ship.sh", [], { BOX: "box1", BATCH_EXTRA_WIDGETS: WID, BATCH_WIDGETS_SRC: WSRC() }).code).toBe(0);
+    expect(calls()).not.toContain(`ship ${WID}`);
+  });
+
+  test("a widget head whose live-sanity stamp is not VERIFIED refuses the batch, naming it; nothing is promoted", () => {
+    for (const n of NAMES) advance(n);
+    const wHead = advanceWidget();
+    expect(run("dev_ship.sh", [], { BOX: "box1", BATCH_EXTRA_WIDGETS: WID, BATCH_WIDGETS_SRC: WSRC() }).code).toBe(0);
+    fs.writeFileSync(path.join(T, "sanity", WID, `${wHead}.json`), JSON.stringify({ verdict: "PARTIAL", dirty: false, box: "box1" }));
+    const r = batch({ BATCH_WIDGETS: WID, DRY_RUN: "1" });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(new RegExp(`${WID}: the live-sanity stamp for ${wHead.slice(0, 9)} is not a clean VERIFIED one`));
+    expect(wmain()).toBe("");
+  });
+
+  test("a widget whose integration head has no .github/required-checks is refused at the CI step: no first main is created", () => {
+    for (const n of NAMES) advance(n);
+    advanceWidget();
+    const r = batch({ BATCH_WIDGETS: WID });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(new RegExp(`${WID}: integration \\w+ has no .github/required-checks`));
+    expect(wmain()).toBe("");
+    expect(fs.existsSync(path.join(T, "batch", "stamp.json"))).toBe(false);
   });
 });
 

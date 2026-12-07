@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# make batch-ship BOX=<experimental alias>: land everything on `integration` on main, once, as a batch.
+# make batch-ship BOX=<experimental alias> [WIDGETS=<name>[,<name>]]: land everything on `integration` on main, once, as a batch.
 #
 #   0b. auto-bump (scripts/auto_bump.py): a stable package (connector, agenticAssistant, agenticAssistantMonitor) whose packaged
 #      content changed under a version already used for other content gets a patch bump on integration, through the
@@ -8,13 +8,19 @@
 #   1. dev-ship the integration heads to BOX (scripts/dev_ship.sh: additive deploy, recycle, live sanity once)
 #   2. require live sanity VERIFIED on every head, on BOX, and the heads unchanged since the deploy
 #   3. require the repo's required CI green on every head (promote's own gate, no merge)
-#   4. write ONE batch stamp (~/.cache/fsr-batch/stamp.json): the box, the verdict and the five heads
+#   4. write ONE batch stamp (~/.cache/fsr-batch/stamp.json): the box, the verdict and every head
 #   5. promote integration to main in dependency order (framework, connector, widgets, root) with make promote,
 #      the only thing that moves main. promote checks the stamp names the head it merges.
 #
 # DRY_RUN=1 deploys nothing and moves nothing: it reports whether the integration heads would pass steps 2 and 3
 # against what the box already runs. The connector's required CI leg clones framework main, so it can only go
 # green once the framework has landed: its failure is tolerated before the framework promote and re-run once after.
+#
+# WIDGETS=a,b (opt-in, default none) adds widget repos of widgets-src/ to the batch. Each one takes the same road as a
+# role: its integration head is deployed to BOX by dev-ship, live sanity must be VERIFIED for it, its required CI
+# (.github/required-checks, which must exist) must be green, and the stamp names it. Promote runs after the five
+# roles. A widget repo with no main yet gets its first main from its integration head (creation through promote only).
+# With WIDGETS empty the batch is the five roles, exactly as before.
 set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "batch-ship: $*" >&2; exit 2; }
@@ -33,6 +39,24 @@ ROLES=(framework conn agenticAssistant agenticAssistantMonitor root)
 declare -A DIR=() NAME=() HEAD=()
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; if [[ "$(basename "$c")" == .git ]]; then basename "$(dirname "$c")"; else basename "$c"; fi; }
+has_remote_main() { GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$1" ls-remote --exit-code --heads "$2" main >/dev/null 2>&1; }
+
+# --- the opt-in widget repos (WIDGETS=a,b): names checked here, the repos are read further down ---------------
+EXTRA=()
+if [[ -n "${BATCH_WIDGETS:-}" ]]; then
+    WSRC="${BATCH_WIDGETS_SRC:-$(bash "$HERE/scripts/repo_paths.sh" root)/widgets-src}"
+    IFS=, read -ra _want <<< "$BATCH_WIDGETS"
+    for w in "${_want[@]}"; do
+        w="${w//[[:space:]]/}"; [[ -n "$w" ]] || continue
+        [[ "$w" =~ ^[A-Za-z0-9_-]+$ ]] || die "WIDGETS: '$w' is not a widget repo name"
+        [[ " ${ROLES[*]} " == *" $w "* ]] && die "WIDGETS: '$w' is a role, not a widget repo (the five roles always ship)"
+        [[ " ${EXTRA[*]} " == *" $w "* ]] && continue
+        [[ -e "$WSRC/$w/.git" ]] || die "WIDGETS: no widget repo $w at $WSRC/$w"
+        EXTRA+=("$w")
+    done
+fi
+EXTRA_CSV="$(IFS=,; echo "${EXTRA[*]}")"
+ALL=("${ROLES[@]}" "${EXTRA[@]}")
 
 # Step 0: integration must contain main BEFORE anything is deployed (a merge changes the head the box has to run).
 # A clean merge of main into integration is done here, through the pre-push gates; only a real conflict stops.
@@ -50,6 +74,23 @@ if [[ -z "${DRY_RUN:-}" ]]; then
         esac
     done
 fi
+# Step 0 for the widget repos: a widget repo whose remote has main gets main merged into its integration the same way;
+# one with no main yet has nothing to merge into (its first main is created by promote).
+for w in "${EXTRA[@]}"; do
+    [[ -z "${DRY_RUN:-}" ]] || break
+    d="$WSRC/$w"; rem="$(remote_of "$d")"
+    fetch_retry "$d" "$rem" integration || die "$w: could not fetch $rem integration"
+    has_remote_main "$d" "$rem" || continue
+    fetch_retry "$d" "$rem" main || die "$w: could not fetch $rem main"
+    before="$(git -C "$d" rev-parse "refs/remotes/$rem/integration")"
+    rc=0; sync_main_into_integration "$d" "$rem" || rc=$?
+    case $rc in
+        0) [[ "$(git -C "$d" rev-parse "refs/remotes/$rem/integration")" == "$before" ]] || say "step 0: $w: merged ${rem}/main into integration (clean merge, gates passed, pushed)" ;;
+        1) die "$w: integration does not contain main (${rem}/main moved) and main does not merge into it cleanly. Resolve the conflict on integration (merge ${rem}/main into a branch of $w, make integrate), then batch-ship again" ;;
+        *) die "$w: could not push the merge of ${rem}/main into integration (a pre-push gate failed or the push lost a race; read the error above), nothing was deployed" ;;
+    esac
+done
+
 # Step 0b: bump every stable package whose content changed under an already-used version (after main is in integration,
 # before anything is deployed, so the bump is what gets deployed, proved, stamped and promoted).
 say "step 0b: bump every stable package whose content changed under an already-used version"
@@ -61,7 +102,7 @@ FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump fail
 
 if [[ -z "${DRY_RUN:-}" ]]; then
     say "step 1: dev-ship the integration heads to $BOX"
-    RUN_FROM_MAIN_QUIET=1 $RFM dev_ship.sh || die "dev-ship failed or its live sanity did not pass; nothing was promoted"
+    RUN_FROM_MAIN_QUIET=1 BATCH_EXTRA_WIDGETS="$EXTRA_CSV" BATCH_WIDGETS_SRC="${WSRC:-}" $RFM dev_ship.sh || die "dev-ship failed or its live sanity did not pass; nothing was promoted"
 fi
 
 for r in "${ROLES[@]}"; do
@@ -72,10 +113,20 @@ for r in "${ROLES[@]}"; do
     git -C "$d" merge-base --is-ancestor "refs/remotes/$rem/main" "${HEAD[$r]}" \
         || die "$r: integration does not contain main (${rem}/main moved). Run make integrate from a branch of $r so integration takes main in, then batch-ship again"
 done
+for w in "${EXTRA[@]}"; do
+    d="$WSRC/$w"; rem="$(remote_of "$d")"
+    fetch_retry "$d" "$rem" integration || die "$w: could not fetch $rem integration"
+    if has_remote_main "$d" "$rem"; then fetch_retry "$d" "$rem" main || die "$w: could not fetch $rem main"; fi
+    DIR[$w]="$d"; NAME[$w]="$(name_of "$d")"; HEAD[$w]="$(git -C "$d" rev-parse "refs/remotes/$rem/integration")"
+    if git -C "$d" rev-parse -q --verify "refs/remotes/$rem/main" >/dev/null; then
+        git -C "$d" merge-base --is-ancestor "refs/remotes/$rem/main" "${HEAD[$w]}" \
+            || die "$w: integration does not contain main (${rem}/main moved). Run make integrate from a branch of $w so integration takes main in, then batch-ship again"
+    fi
+done
 
 say "step 2: the heads must be what $BOX runs, VERIFIED by live sanity on $BOX"
 STATE="${FSR_DEV_SHIP_DIR:-$HOME/.cache/fsr-dev-ship}/$BOX.json"
-for r in "${ROLES[@]}"; do
+for r in "${ALL[@]}"; do
     h="${HEAD[$r]}"
     deployed="$(jq -r --arg r "$([[ $r == conn ]] && echo connector || echo "$r")" '.[$r] // ""' "$STATE" 2>/dev/null)"
     [[ "$deployed" == "$h" ]] || die "$r: integration is ${h:0:9} but $BOX runs ${deployed:0:9}. Integration moved since the deploy: run make batch-ship again"
@@ -86,14 +137,18 @@ for r in "${ROLES[@]}"; do
 done
 
 say "step 3: required CI on every head"
-for r in "${ROLES[@]}"; do
+for r in "${ALL[@]}"; do
     d="${DIR[$r]}"
+    if [[ " ${EXTRA[*]} " == *" $r "* ]]; then
+        git -C "$d" cat-file -e "${HEAD[$r]}:.github/required-checks" 2>/dev/null \
+            || die "$r: integration ${HEAD[$r]:0:9} has no .github/required-checks, so there is no required CI to gate it on"
+    fi
     git -C "$d" update-ref refs/heads/integration "${HEAD[$r]}"
     env REPO="$d" BRANCH=integration PROMOTE_CI_ONLY=1 PROMOTE_DRY_RUN=1 ${DEFER:+PROMOTE_CI_DEFER="$DEFER"} \
         RUN_FROM_MAIN_QUIET=1 $RFM promote.sh || die "$r: CI is not green on ${HEAD[$r]:0:9}; nothing was promoted"
 done
 
-heads_json="$(for r in "${ROLES[@]}"; do echo "${HEAD[$r]}"; done | jq -R . | jq -s .)"
+heads_json="$(for r in "${ALL[@]}"; do echo "${HEAD[$r]}"; done | jq -R . | jq -s .)"
 if [[ -n "${DRY_RUN:-}" ]]; then say "DRY_RUN=1: the heads pass steps 2 and 3; no stamp written, nothing promoted"; exit 0; fi
 mkdir -p "$BATCH"
 jq -n --arg box "$BOX" --argjson heads "$heads_json" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -106,4 +161,9 @@ for r in "${ROLES[@]}"; do
     PROMOTE_CI_RERUN="$rerun" make -s -C "$HERE" promote REPO="${DIR[$r]}" BRANCH=integration \
         || die "promote stopped at $r. The repos before it are on main. Fix the cause and run make batch-ship again (it resumes: a repo already in main is skipped)"
 done
-say "done: integration is on main in all five repos"
+for w in "${EXTRA[@]}"; do
+    make -s -C "$HERE" promote REPO="${DIR[$w]}" BRANCH=integration \
+        || die "promote stopped at $w. The repos before it are on main. Fix the cause and run make batch-ship again (it resumes: a repo already in main is skipped)"
+done
+if (( ${#EXTRA[@]} )); then say "done: integration is on main in all five repos and in: $EXTRA_CSV"
+else say "done: integration is on main in all five repos"; fi

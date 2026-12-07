@@ -57,7 +57,9 @@ instead of re-running.
   `make dev-ship BOX=<experimental alias>` puts the integration heads on a box and runs the live
   sanity once (additive: it refuses a deploy that would overwrite what the box runs). `make
   batch-ship BOX=<experimental alias>` dev-ships, requires live sanity and green CI on the heads,
-  writes one batch stamp and promotes integration to main. The full connector suite, the framework
+  writes one batch stamp and promotes integration to main. `WIDGETS=<name>[,<name>]` adds widget repos
+  of `widgets-src/` to the same batch (same gates; a widget repo with no main yet gets its first main
+  from its integration head, through promote only). The full connector suite, the framework
   suites and green CI on every main run once, at `make release-check`; `make stable` refuses unless
   it passed on the exact mains it installs. `make local-chat` is the box-free live test.
 
