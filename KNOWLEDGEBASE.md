@@ -3276,3 +3276,37 @@ Traps that cost real time. Record new ones here, in the same change.
   `lint-testids` (rich rules). ship runs both.
 - Do not hand-maintain version numbers in README files; derive from source.
 
+
+## 38. Platform fields in a widget form (`data-cs-field`), and the save confirm box
+
+A widget that edits values should show the platform's own field, not a plain `<input>`. The
+manual-input form, the playbook Execute dialog and the designer all render through the same
+directive, so choices, IP and email validation, defaults and the look come with it.
+
+- **Markup (copy the platform's form):**
+  `<div data-cs-field="field" data-ng-model="field.value" data-ignore-editable="true"
+  data-change-method="onChange" data-form-name="'myForm'"></div>` with `field` a Field-like
+  object. The platform's runtime dialog does exactly this (`app/components/modals/inputVariables.html`).
+  `data-ignore-editable="true"` stops the directive applying record edit rules; drive read-only
+  with `data-disabled="!editing"`. `data-change-method` is a function reference, not an expression.
+- **The Field-like object:** `{ name, title, type, formType, options, required, validation,
+  tooltip, writeable, evaluateRequired(), evaluateVisible() }`. `type` is the `formType` the
+  directive looks up in its registry (`moduleAttribute`). The methods are no-ops for a widget;
+  the directive calls them on `csFields:viewValueChange`.
+- **formType registry (names the platform knows, from `app.unmin.js` `moduleAttribute`):**
+  `text`, `textarea`, `email`, `url`, `domain`, `ipv4`, `ipv6`, `integer`, `decimal`, `checkbox`,
+  `select` (uses `options`), `picklist` (loads from picklist names), `tags` (value shape not yet checked on a box),
+  `datetime`, `date`, `lookup`, `password`, `richtext`, `html`, `json`, `object`. An unknown type
+  logs `Invalid field type` and renders nothing, so map every kind on purpose.
+- **Typed values:** a checkbox is a boolean, an integer a number. Keep the
+  widget's draft typed the same way, or the control shows blank or reads back as a string.
+- **Playbook parameters (manual trigger inputVariables):** the Execute dialog builds one Field per
+  definition (`InputVariablesCtrl`): `formType` gives the control, `defaultValue` the start value,
+  `required` (undefined means required) the gate, `options` the choices. `formType` `ipv4` gets IP
+  validation from the platform template.
+- **Confirm before save:** `ModalService.confirm` takes a plain message only, so a diff table needs
+  a `$uibModal` with a template of your own. The widget's template sits outside its root, so put
+  the root class on the template's wrapper to pick up the panel styles.
+
+The harness stubs `$uibModal` to a no-op (lint warning `uibModal-in-view-controller`); the live
+box runs the real one, so prove the confirm box on a box, not in the harness.
