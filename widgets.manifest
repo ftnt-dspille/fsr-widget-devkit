@@ -24,6 +24,9 @@ agenticAssistantMonitor https://github.com/ftnt-dspille/fsr-agentic-assistant-mo
 
 ztpAutomationGraph     https://github.com/ftnt-dspille/widget-ztp-automation-graph.git          main
 
+# Soarshelf catalogue client: installs widgets, connectors, solution packs and playbook collections.
+soarshelfUpdater       https://github.com/ftnt-dspille/widget-soarshelf-updater.git                  main
+
 # FortiGuard Threat (Enhanced) widgets (built into solution-packs/fortiGuardThreatEnhanced).
 fortiGuardThreatMap            https://github.com/ftnt-dspille/widget-fortiguard-threat-map-enhanced.git        main
 fortiGuardThreatLandscape      https://github.com/ftnt-dspille/widget-fortiguard-threat-landscape-enhanced.git  main
