@@ -34,6 +34,11 @@
 # (never main, never --force) so CI starts; re-run promote when it is done. Only
 # listed checks count: a continue-on-error job reports "failure" as a check-run.
 #
+# FIRST MAIN (a widget repo whose main does not exist yet): when the repo has no local main, the merge creates it
+# at BRANCH's head (the integration head the batch stamp names), only if its remote (origin) has no main either.
+# The first publish pushes it to origin and sets main to track origin/main. The reference-transaction hook allows
+# that one creation only for this exact announcement. A repo with no remote is created locally (nothing pushed).
+#
 # ALLOW_UNVERIFIED=1 skips the stamp check; human only, refused under Claude Code.
 # PROMOTE_CI_ONLY=1 runs the CI gate and stops (batch-ship reads CI before it writes the stamp).
 # PROMOTE_CI_DEFER / PROMOTE_CI_RERUN (comma or newline list of required-check names), for a framework+connector
@@ -74,8 +79,17 @@ common="$(cd "$REPO" && cd "$(git rev-parse --git-common-dir)" && pwd)"
 if [ "$(basename "$common")" = .git ]; then name="$(basename "$(dirname "$common")")"; else name="$(basename "$common")"; fi
 
 head="$(g rev-parse --verify -q "refs/heads/$BRANCH^{commit}")" || die "no local branch '$BRANCH' in $REPO"
-old="$(g rev-parse --verify -q "refs/heads/$MAIN^{commit}")" || die "no local '$MAIN' in $REPO"
+ZERO=0000000000000000000000000000000000000000
+old="$(g rev-parse --verify -q "refs/heads/$MAIN^{commit}" || true)"   # empty: this promote creates the first main
 [ "$BRANCH" != "$MAIN" ] || die "BRANCH is $MAIN"
+if [ -z "$old" ]; then
+  if g remote get-url origin >/dev/null 2>&1; then
+    if GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$REPO" ls-remote --exit-code --heads origin "$MAIN" >/dev/null 2>&1; then
+      die "no local '$MAIN' in $REPO, but origin already has $MAIN: fetch it and point local $MAIN at it, then re-run make promote (a first main is only created when origin has none)"
+    fi
+  fi
+  echo "promote: $name has no $MAIN yet: this promote creates it at ${head:-$BRANCH}"
+fi
 # A local main carrying commits its remote lacks holds someone's unpushed work:
 # building on it would push their commits with ours. Build on the remote main
 # instead, push there, and leave the local main alone (REMOTE_ONLY).
@@ -118,13 +132,25 @@ push_main() {
   if [ "${NO_PUSH:-0}" = "1" ]; then echo "promote: NO_PUSH=1, $MAIN not pushed"; return 0; fi
   local up remote rbranch
   up="$(g rev-parse --abbrev-ref "$MAIN@{upstream}" 2>/dev/null || true)"
-  if [ -z "$up" ]; then echo "promote: $MAIN has no upstream, not pushed"; return 0; fi
+  publish_first=""
+  if [ -z "$up" ]; then
+    # A main with no upstream (a repo's first main): publish it to origin and track it, when origin exists.
+    if ! g remote get-url origin >/dev/null 2>&1; then echo "promote: $MAIN has no upstream, not pushed"; return 0; fi
+    up="origin/$MAIN"; publish_first=1
+  fi
   remote="${up%%/*}"; rbranch="${up#*/}"
-  if [ "$(g rev-parse "$MAIN")" = "$(g rev-parse --verify -q "refs/remotes/$up" || true)" ]; then
+  if [ -z "$publish_first" ] && [ "$(g rev-parse "$MAIN")" = "$(g rev-parse --verify -q "refs/remotes/$up" || true)" ]; then
     echo "promote: $up already at $MAIN"; return 0
   fi
   echo "promote: pushing $MAIN to $remote/$rbranch (runs that repo's pre-push gate)"
-  if push_commit "$remote" "$(g rev-parse "refs/heads/$MAIN")" "refs/heads/$rbranch"; then return 0; fi
+  if push_commit "$remote" "$(g rev-parse "refs/heads/$MAIN")" "refs/heads/$rbranch"; then
+    if [ -n "$publish_first" ]; then
+      g update-ref "refs/remotes/$up" "$(g rev-parse "refs/heads/$MAIN")"
+      g branch -q --set-upstream-to="$up" "$MAIN"
+      echo "promote: $MAIN published to $up and now tracks it"
+    fi
+    return 0
+  fi
   if [ "${MOVED:-0}" = 1 ]; then
     rollback_main
     die "the push to $up was refused, so local $MAIN was put back to $old (where this run found it). $BRANCH is unchanged: fix it, re-stamp it, and re-run make promote."
@@ -135,7 +161,13 @@ push_main() {
 # Put main back to $old after a refused push: the exact reverse of the update
 # this run made, announced to the reference-transaction hook the same way.
 rollback_main() {
-  printf '%s %s\n' "$target" "$old" > "$allow"
+  printf '%s %s\n' "$target" "${old:-$ZERO}" > "$allow"
+  if [ -z "$old" ]; then
+    g update-ref -d -m "promote: roll back the first $MAIN ($BRANCH; push refused)" "refs/heads/$MAIN" "$target" \
+      || die "push refused AND could not delete the new $MAIN; it is at $target"
+    echo "promote: push refused; removed the $MAIN this run created" >&2
+    return 0
+  fi
   if [ -n "$main_wt" ]; then
     # --keep: refuses rather than touch uncommitted changes that overlap the
     # files the promoted commits changed; unrelated WIP survives.
@@ -150,7 +182,7 @@ rollback_main() {
   echo "promote: push refused; rolled local $MAIN back to $old" >&2
 }
 
-if g merge-base --is-ancestor "$head" "$old"; then echo "promote: $BRANCH ($head) is already in $MAIN."; push_main; exit 0; fi
+if [ -n "$old" ] && g merge-base --is-ancestor "$head" "$old"; then echo "promote: $BRANCH ($head) is already in $MAIN."; push_main; exit 0; fi
 
 # --- CI gate (first) ----------------------------------------------------------
 # CI comes BEFORE the stamp check: a required check that goes red on the branch
@@ -165,6 +197,7 @@ ci_gate() {
   echo "promote: checking required CI first (before the stamp and merge checks): $(printf '%s' "$req" | paste -sd, -) on ${head:0:9}; waits for it to finish if it is still running"
   command -v gh >/dev/null || die "refusing: $BRANCH lists required CI checks but gh is not installed"
   up="$(g rev-parse --abbrev-ref "$MAIN@{upstream}" 2>/dev/null || true)"; remote="${up%%/*}"
+  [ -n "$up" ] || { g remote get-url origin >/dev/null 2>&1 && remote=origin; }   # a first main publishes to origin
   [ -n "$remote" ] || die "refusing: $BRANCH lists required CI checks but $MAIN tracks no remote"
   url="$(g remote get-url "$remote")"
   slug="$(printf '%s' "$url" | sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$##')"
@@ -282,7 +315,9 @@ cleanup() {
 trap cleanup EXIT
 
 # --- merge --------------------------------------------------------------------
-if g merge-base --is-ancestor "$old" "$head"; then
+if [ -z "$old" ]; then
+  target="$head"; kind="creation"
+elif g merge-base --is-ancestor "$old" "$head"; then
   target="$head"; kind="fast-forward"
 else
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/promote.XXXXXX")"; wt="$tmp/wt"
@@ -294,7 +329,7 @@ fi
 
 # One-shot allow for the reference-transaction hook: exactly this main update.
 allow="$common/fsr-promote-allow"
-printf '%s %s\n' "$old" "$target" > "$allow"
+printf '%s %s\n' "${old:-$ZERO}" "$target" > "$allow"
 
 if [ "$REMOTE_ONLY" = 1 ]; then
   rm -f "$allow"
@@ -326,7 +361,7 @@ if [ -n "$main_wt" ] && ! git -C "$main_wt" merge --ff-only -q "$target" 2>/dev/
   echo "promote: $name: $BRANCH ($head) is on $up as $kind -> $target (local $MAIN in $main_wt still at ${old:0:9}; pull when your edits are committed)"
   exit 0
 elif [ -z "$main_wt" ]; then
-  g update-ref -m "promote: $BRANCH" "refs/heads/$MAIN" "$target" "$old"
+  g update-ref -m "promote: $BRANCH" "refs/heads/$MAIN" "$target" "${old:-$ZERO}"
 fi
 MOVED=1
 

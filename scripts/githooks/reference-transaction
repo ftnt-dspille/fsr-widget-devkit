@@ -28,7 +28,13 @@ if [ "$state" = prepared ] && [ -n "${CLAUDECODE:-}" ] && [ -n "$touches_main" ]
       # `git update-ref refs/heads/main <new>` without <old> reports a zero old
       # value; that is only a creation when main does not exist yet.
       cur="$(git rev-parse -q --verify "$main_ref" 2>/dev/null || true)"
-      [ -z "$cur" ] && continue                # creating main (fresh clone/init)
+      if [ -z "$cur" ]; then
+        # Creating main (a repo whose first main comes from integration): only the
+        # promote that announced exactly this creation ("<zero> <new>") may do it.
+        [ -n "$allow" ] && [ "$allow" = "$zero $new" ] && continue
+        echo "refused: agents create ${main_ref#refs/heads/} only through 'make promote' (its first main, from an integration head). Work on a branch." >&2
+        exit 1
+      fi
       old="$cur"
     fi
     # git pack-refs (gc/maintenance runs it after a fetch) writes main into
