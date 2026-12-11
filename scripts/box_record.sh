@@ -229,6 +229,12 @@ br_replaced_parts() {  # br_replaced_parts <repo> <dir> <head_sha>
         printf '%s\t%s\t%s\t%s\n' "$by" "$branch" "$dirty" "${sha:0:9}"
     done < <(_br_parts "$1")
 }
+# br_set_version <repo> <version>: the version the box runs for <repo> (a widget dev-ship installed), kept in the record.
+br_set_version() {
+    [[ -f "$BR_STATE" ]] || return 0
+    jq --arg r "$1" --arg v "$2" '.meta[$r].version = $v' "$BR_STATE" > "$BR_STATE.tmp.$$" && mv "$BR_STATE.tmp.$$" "$BR_STATE"
+}
+
 # 0 when the record for <repo> was written by a working-tree deploy.
 br_is_worktree_record() { [[ -f "$BR_STATE" ]] && [[ "$(jq -r --arg r "$1" '.meta[$r].mode // "integration"' "$BR_STATE")" == worktree ]]; }
 

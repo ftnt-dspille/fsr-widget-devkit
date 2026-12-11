@@ -45,6 +45,8 @@ WIDGETS_SRC_DIR="${AT_WIDGETS_DIR:-$ROOT_SRC/widgets-src}"
 TREES="${AGENT_TREES:-${TMPDIR:-/tmp}/agent-trees}"
 WIDGETS=(agenticAssistant agenticAssistantMonitor)
 REPOS=(root framework connector "${WIDGETS[@]}")
+# AT_REPOS="root <widget> ..." narrows the tree to those repos: a widget-only deploy fetches and builds nothing else.
+if [[ -n "${AT_REPOS:-}" ]]; then read -ra REPOS <<< "$AT_REPOS"; fi
 
 die() { echo "agent_tree: $*" >&2; exit 1; }
 
@@ -151,7 +153,7 @@ cmd_create() {
     printf '%s}\n' "$json" > "$tree/agent-tree.json"
 
     # Pin the framework for the connector explicitly (per-checkout, gitignored).
-    echo "$tree/framework" > "$tree/connector/.fsr_src"
+    [[ -d "$tree/connector" ]] && echo "$tree/framework" > "$tree/connector/.fsr_src"
     # Harness discovery root -> this tree's widgets (relative, so it never dangles to a shared path).
     [[ -d "$tree/root/fortisoar-widget-harness" ]] && ln -sfn ../widgets-src "$tree/root/fortisoar-widget-harness/widgets-src"
     # Per-machine, non-code state: copy, never symlink (a symlink lets this tree write into the shared one).

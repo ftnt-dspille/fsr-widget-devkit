@@ -181,10 +181,55 @@ def push(wt, rem) -> bool:
     return r.returncode == 0
 
 
+def widget_mode(name: str, d: Path, box_version: str, dry_run: bool) -> int:
+    """dev-ship's WIDGETS= path: one widget repo (its tree in the dev-ship widget tree), not one of the stable roles.
+
+    The widget gets a patch bump on its origin/integration when the version integration carries is one the box
+    already runs (box_version, from the dev-ship record), or one main or the history already used for other content.
+    Same rules and same bump path as the stable packages; nothing else is fetched."""
+    rem = remote_of(d)
+    for attempt in range(1, 6):
+        for r_ in (rem,):
+            subprocess.run(["git", "-C", str(d), "fetch", "-q", r_, "main", "integration"],
+                           capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=90)
+        why, ver = reasons("widget", d, rem, WIDGET_SUB, "", "")
+        if ver is not None and box_version and box_version == ver:
+            why.append(f"the box runs {ver}")
+        if not why:
+            print(f"auto-bump: {name}: {ver or 'no package'} needs no bump")
+            return 0
+        print(f"auto-bump: {name}: {ver} needs a patch bump ({'; '.join(why)})")
+        if dry_run:
+            print(f"auto-bump: {name}: DRY RUN, not bumped")
+            return 0
+        tmp = Path(tempfile.mkdtemp(prefix="auto-bump."))
+        try:
+            wt, new = apply_bump("widget", d, rem, tmp)
+            if push(wt, rem):
+                print(f"auto-bump: {name}: {ver} -> {new} on {rem}/integration ({git(wt, 'rev-parse', '--short', 'HEAD')})")
+                return 0
+        except RuntimeError as e:
+            print(f"auto-bump: {name}: {e}", file=sys.stderr)
+            return 2
+        finally:
+            git(d, "worktree", "remove", "--force", str(tmp / f"widgets-src/{repo_name(d)}"), check=False)
+            shutil.rmtree(tmp, ignore_errors=True)
+            git(d, "worktree", "prune", check=False)
+    print(f"auto-bump: {name}: could not push the bump after 5 tries", file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--widget", help="dev-ship's WIDGETS path: bump this widget repo (not a stable package)")
+    ap.add_argument("--widget-dir", help="the widget repo (its tree in the dev-ship widget tree)")
+    ap.add_argument("--box-version", default="", help="the version the box runs for this widget, from the dev-ship record")
     args = ap.parse_args()
+    if args.widget:
+        if not args.widget_dir:
+            print("auto-bump: --widget needs --widget-dir", file=sys.stderr); return 2
+        return widget_mode(args.widget, Path(args.widget_dir), args.box_version, args.dry_run)
     fw = repo_path("framework")
     for role in ("conn", "agenticAssistant", "agenticAssistantMonitor"):
         d = repo_path(role)

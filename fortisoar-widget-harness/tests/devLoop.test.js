@@ -10,7 +10,11 @@ const { spawnSync, execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const NAMES = ["framework", "connector", "root", "agenticAssistant", "agenticAssistantMonitor"];
-let T, GITENV, BASE = {}, TREE;
+let T, GITENV, BASE = {}, TREE, TREEW;
+const WREPO = "wdemo";   // a widget outside the five (the widgets-src repo a WIDGETS=<name> deploy names)
+const WSUB = { "widget/info.json": '{\n  "name": "wdemo",\n  "version": "1.0.0"\n}\n',
+  "widget/view.controller.js": 'angular.module("cybersponse").controller("wdemo100DevCtrl", function () { /* a */ });\n',
+  "tests/ctrl.test.js": 'const CTRL_NAME = "wdemo100DevCtrl";\n' };
 const rel = (n) => (n === "root" || n === "framework" || n === "connector" ? n : path.join("root", "widgets-src", n));
 const remote = (n) => path.join(T, "remotes", `${n}.git`);
 const seed = (n) => path.join(T, "seed", n);
@@ -25,7 +29,7 @@ function env(extra = {}) {   // whitelist: nothing from the caller's environment
     PROMOTE_FROM_TREE: "1", PROMOTE_SKIP_HOOKS_REFRESH: "1", NO_PUSH: "1", CALLS: path.join(T, "calls.log"), ...extra };
 }
 const run = (script, args = [], extra = {}, cwd = ROOT) => {
-  const r = spawnSync("bash", [path.join(ROOT, "scripts", script), ...args], { cwd, env: env(extra), encoding: "utf8", timeout: 120000 });
+  const r = spawnSync("bash", [path.join(ROOT, "scripts", script), ...args], { cwd, env: env(extra), encoding: "utf8", timeout: 400000 });
   return { code: r.status, out: `${r.stdout || ""}${r.stderr || ""}` };
 };
 const calls = () => (fs.existsSync(path.join(T, "calls.log")) ? fs.readFileSync(path.join(T, "calls.log"), "utf8").split("\n").filter(Boolean) : []);
@@ -66,6 +70,20 @@ beforeAll(() => {
     execFileSync("git", ["clone", "-q", remote(n), clone(n)], { env: GITENV });
   }
   fs.writeFileSync(path.join(TREE, "agent-tree.json"), "{}\n"); fs.writeFileSync(path.join(TREE, "agent-tree.env"), "export DEVLOOP_FIXTURE=1\n");
+  // A widget that is none of the five: its own repo (version 1.0.0 on main and integration), and a tree for a
+  // WIDGETS=<name> deploy that holds only root and that widget (agent_tree AT_REPOS), so nothing else is fetched.
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote(WREPO)], { env: GITENV });
+  fs.mkdirSync(seed(WREPO), { recursive: true });
+  git(seed(WREPO), "init", "-q", "-b", "main"); put(seed(WREPO), "README.md", `${WREPO}\n`);
+  for (const [f, b] of Object.entries(WSUB)) put(seed(WREPO), f, b);
+  git(seed(WREPO), "add", "-A"); git(seed(WREPO), "commit", "-qm", "base"); git(seed(WREPO), "remote", "add", "origin", remote(WREPO));
+  git(seed(WREPO), "push", "-q", "origin", "main", "main:integration"); BASE[WREPO] = git(seed(WREPO), "rev-parse", "HEAD");
+  TREEW = path.join(T, "trees", "devship-widgets");
+  fs.mkdirSync(TREEW, { recursive: true });
+  execFileSync("git", ["clone", "-q", remote("root"), path.join(TREEW, "root")], { env: GITENV });
+  fs.mkdirSync(path.join(TREEW, "root", "widgets-src"), { recursive: true });
+  execFileSync("git", ["clone", "-q", remote(WREPO), path.join(TREEW, "root", "widgets-src", WREPO)], { env: GITENV });
+  fs.writeFileSync(path.join(TREEW, "agent-tree.json"), "{}\n"); fs.writeFileSync(path.join(TREEW, "agent-tree.env"), "export DEVLOOP_FIXTURE=1\n");
 }, 120000);
 afterAll(() => fs.rmSync(T, { recursive: true, force: true }));
 beforeEach(() => {
@@ -76,6 +94,9 @@ beforeEach(() => {
     execFileSync("git", ["--git-dir", remote(n), "update-ref", "refs/heads/main", BASE[n]], { env: GITENV });
     git(clone(n), "update-ref", "refs/heads/main", BASE[n]);
   }
+  execFileSync("git", ["--git-dir", remote(WREPO), "update-ref", "refs/heads/integration", BASE[WREPO]], { env: GITENV });
+  execFileSync("git", ["--git-dir", remote(WREPO), "update-ref", "refs/heads/main", BASE[WREPO]], { env: GITENV });
+  git(path.join(TREEW, "root", "widgets-src", WREPO), "update-ref", "refs/heads/main", BASE[WREPO]);
 });
 
 describe("make integrate", () => {
@@ -247,6 +268,88 @@ describe("make dev-ship", () => {
     fs.writeFileSync(path.join(T, "ds", "box1.lock", "pid"), "999999\n");
     for (const n of NAMES) advance(n);
     expect(ship().code).toBe(0); lockGone();
+  });
+});
+
+describe("make dev-ship WIDGETS=<name>: one widget from any widgets-src repo, nothing else fetched or deployed", () => {
+  const wship = (extra = {}) => run("dev_ship.sh", [], { BOX: "box1", WIDGETS: WREPO, AGENT_TREE: TREEW, DEV_SHIP_WIDGET_TREE: "devship-widgets", ...extra });
+  const wroot = () => path.join(TREEW, "root", "widgets-src", WREPO);
+  const rint = (ref = "refs/heads/integration") => rgitW(ref);
+  const rgitW = (ref) => execFileSync("git", ["--git-dir", remote(WREPO), "rev-parse", ref], { env: GITENV, encoding: "utf8" }).trim();
+  const rversion = (ref = "refs/heads/integration") => JSON.parse(execFileSync("git", ["--git-dir", remote(WREPO), "show", `${ref}:widget/info.json`], { env: GITENV, encoding: "utf8" })).version;
+
+  test("installs the widget at its integration head alone: the box is told only about it, the version is bumped because main has the same one, live sanity runs once", () => {
+    const head = advance(WREPO, "widget/redesign.js");   // same version as main, different packaged content
+    const r = wship();
+    expect(r.code).toBe(0);
+    expect(calls()).toEqual(["ship wdemo", "sanity box1"]);   // no connector, framework, root or agentic widget was deployed
+    expect(rversion()).toBe("1.0.1");                         // the bump is a commit on integration, through the widget CLI
+    expect(git(wroot(), "log", "-1", "--format=%s")).toBe("Bump to 1.0.1");
+    expect(rgitW("refs/heads/main")).toBe(BASE[WREPO]);        // main is never moved by a deploy
+    expect(state().wdemo).toBe(rint());
+    expect(state().wdemo).not.toBe(head);
+    expect(state().meta.wdemo).toMatchObject({ mode: "integration", version: "1.0.1" });
+    expect(git(wroot(), "rev-parse", "HEAD")).toBe(rint());
+    expect(fs.existsSync(path.join(T, "ds", "box1.lock"))).toBe(false);
+  });
+  test("a second feature after that deploy is bumped again (the box runs 1.0.1); an unchanged integration head deploys nothing", () => {
+    advance(WREPO, "widget/redesign.js");
+    expect(wship().code).toBe(0);                             // 1.0.1 on the box
+    expect(wship().out).toMatch(/wdemo is already at integration/);
+    expect(calls().filter((x) => /^ship/.test(x))).toHaveLength(1);
+    fs.rmSync(path.join(T, "calls.log"));
+    git(seed(WREPO), "fetch", "-q", "origin");   // the bump commit was made in the deploy tree: the seed needs it
+    advance(WREPO, "widget/second.js", state().wdemo);         // on top of the bump commit, as integration would be
+    expect(wship().code).toBe(0);
+    expect(rversion()).toBe("1.0.2");
+    expect(calls()).toEqual(["ship wdemo", "sanity box1"]);
+    expect(state().wdemo).toBe(rint());
+    expect(state().meta.wdemo.version).toBe("1.0.2");
+  });
+  test("refuses a deploy whose integration head does not contain the sha the box runs, deploying nothing", () => {
+    expect(wship().code).toBe(0);
+    const other = side(WREPO);   // what the box runs and integration never took in
+    const rec = JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8")); rec.wdemo = other;
+    fs.writeFileSync(path.join(T, "ds", "box1.json"), JSON.stringify(rec));
+    fs.rmSync(path.join(T, "calls.log"));
+    advance(WREPO, "widget/third.js");
+    const r = wship();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/wdemo: integration \(\w+\) does not contain \w+, which BOX=box1 already runs.*overwrite/);
+    expect(calls()).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(path.join(T, "ds", "box1.json"), "utf8")).wdemo).toBe(other);
+  });
+  test("an unreachable repo that is not being deployed is never fetched: the widget deploys", () => {
+    const gone = remote("agenticAssistant"), moved = `${gone}.away`;
+    fs.renameSync(gone, moved);
+    try {
+      advance(WREPO, "widget/redesign.js");
+      const r = wship();
+      expect(r.out).not.toMatch(/agenticAssistant/);
+      expect(r.code).toBe(0);
+    } finally { fs.renameSync(moved, gone); }
+  });
+  test("names that are not a widget repo are refused before anything is built, deployed or locked", () => {
+    for (const bad of ["root", "connector", "../x", "a b"]) {
+      const r = wship({ WIDGETS: bad });
+      expect(r.code).not.toBe(0);
+      expect(calls()).toEqual([]);
+    }
+    expect(fs.existsSync(path.join(T, "ds", "box1.lock"))).toBe(false);
+  });
+});
+
+// The one fact the Makefile cannot give: dev-ship is bash 4+ code. Run by macOS /bin/bash (3.2) it must say so, not die
+// in `source <(...)` with "command not found". Needs a bash 3 to exist (macOS); a machine whose /bin/bash is 4+ NOT RUN here.
+describe("make dev-ship runs under bash 4+ only", () => {
+  const old = fs.existsSync("/bin/bash") && Number(execFileSync("/bin/bash", ["-c", "echo ${BASH_VERSINFO[0]}"], { encoding: "utf8" }).trim()) < 4;
+  (old ? test : test.skip)("/bin/bash 3 stops dev_ship.sh with the PATH hint, before loading anything", () => {
+    const r = spawnSync("/bin/bash", [path.join(ROOT, "scripts", "dev_ship.sh")], { cwd: ROOT, env: env({ BOX: "box1" }), encoding: "utf8", timeout: 60000 });
+    const out = `${r.stdout || ""}${r.stderr || ""}`;
+    expect(r.status).not.toBe(0);
+    expect(out).toMatch(/needs bash 4\+/);
+    expect(out).not.toMatch(/command not found/);
+    expect(calls()).toEqual([]);
   });
 });
 
