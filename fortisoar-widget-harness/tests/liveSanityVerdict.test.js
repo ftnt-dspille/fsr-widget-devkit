@@ -169,3 +169,47 @@ describe("live-sanity stamps", () => {
     }
   });
 });
+
+describe("live-sanity batch scope: out-of-scope checks are named, never silently passed", () => {
+  const { outOfScopeChecks } = require("../scripts/live-sanity/checks");
+  const O = (name, detail) => ({ name, status: "OUT", detail });
+  const names = (l) => l.map((c) => c.name);
+
+  test("a widget-only scope lists the assistant chat turn as out of scope, with the reason", () => {
+    const out = outOfScopeChecks(REGISTRY, ["soarshelfUpdater"]);
+    expect(names(out)).toContain("chat_turn");
+    expect(names(out)).not.toContain("connector_health");
+    expect(out.find((c) => c.name === "chat_turn").reason).toMatch(/no agenticAssistant/);
+  });
+
+  test("an assistant-scoped run has no out-of-scope chat turn: it is selected and must pass", () => {
+    expect(names(outOfScopeChecks(REGISTRY, ["agenticAssistant"]))).not.toContain("chat_turn");
+    expect(names(selectChecks(REGISTRY, ["agenticAssistant"]))).toContain("chat_turn");
+  });
+
+  test("no widgets means every check is in scope: nothing is out of scope", () => {
+    expect(outOfScopeChecks(REGISTRY, [])).toEqual([]);
+  });
+
+  test("a widget-only batch reaches VERIFIED with the chat turn named NOT RUN, not PARTIAL", () => {
+    const results = [P("connector_health"), P("widget_versions"), O("chat_turn", "out of scope")];
+    const v = computeVerdict(results);
+    expect(v.verdict).toBe("VERIFIED");
+    expect(v.exitCode).toBe(0);
+    const text = formatReport(results, v, { box: "x" });
+    expect(text).toMatch(/^  NOT\s+chat_turn\s+out of scope/m);
+    expect(text).toContain("- chat_turn: out of scope");
+    expect(text).toContain("[[LIVE-SANITY-VERIFIED]]");
+    expect(text).toContain("1 out of scope");
+  });
+
+  test("an assistant-in-batch run that did not run the chat turn is still PARTIAL (required, not out of scope)", () => {
+    const v = computeVerdict([P("connector_health"), S("chat_turn", "CONN_REPO not set")]);
+    expect(v.verdict).toBe("PARTIAL");
+  });
+
+  test("an out-of-scope line never counts as a pass, and a failure still fails", () => {
+    expect(computeVerdict([O("chat_turn", "x")]).verdict).toBe("FAIL");
+    expect(computeVerdict([P("a"), O("chat_turn", "x"), F("b")]).verdict).toBe("FAIL");
+  });
+});

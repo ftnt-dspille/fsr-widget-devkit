@@ -233,6 +233,25 @@ STAMPS="$TREE/root:$TREE/framework:$TREE/connector:$TREE/root/widgets-src/agenti
 LS_SCOPE=()
 for w in "${EXTRA[@]}"; do STAMPS+=":$TREE/root/widgets-src/$w"; done
 if (( ${#EXTRA[@]} )); then LS_SCOPE=("WIDGETS=agenticAssistant,agenticAssistantMonitor,$(IFS=,; echo "${EXTRA[*]}")"); fi
+if [[ -n "${BATCH_CHANGED_ROLES+x}" ]]; then
+    # A batch names the roles it changed (batch-ship drops the rest). Live sanity owes the assistant checks only when
+    # an assistant-side repo changed; the widget-only batch checks its own widgets, and each out-of-scope check is
+    # printed as NOT RUN by live-sanity rather than run or passed. Only the changed roles and the widgets get stamps.
+    chg=",${BATCH_CHANGED_ROLES},"
+    chg_has() { [[ "$chg" == *",$1,"* ]]; }
+    ls_scope=(); st=()
+    if chg_has framework || chg_has conn || chg_has agenticAssistant || chg_has agenticAssistantMonitor; then
+        ls_scope+=(agenticAssistant agenticAssistantMonitor)
+        st+=("$TREE/root/widgets-src/agenticAssistant" "$TREE/root/widgets-src/agenticAssistantMonitor")
+    fi
+    if chg_has root; then st+=("$TREE/root"); fi
+    if chg_has framework; then st+=("$TREE/framework"); fi
+    if chg_has conn; then st+=("$TREE/connector"); fi
+    for w in "${EXTRA[@]}"; do ls_scope+=("$w"); st+=("$TREE/root/widgets-src/$w"); done
+    LS_SCOPE=("WIDGETS=$(IFS=,; echo "${ls_scope[*]:-none}")")   # 'none' matches no widget: only the box-level checks run
+    STAMPS="$(IFS=:; echo "${st[*]}")"
+    say "live sanity scope for this batch: ${LS_SCOPE[0]#WIDGETS=} (changed roles: ${BATCH_CHANGED_ROLES:-none})"
+fi
 env "${LS_SCOPE[@]}" FSR_TOOL_HOME="$TREE/root" BOX="$BOX" CONN_REPO="$TREE/connector" WIDGETS_SRC="$TREE/root/widgets-src" LIVE_SANITY_STAMP_REPOS="$STAMPS" \
     bash "$TREE/root/scripts/live-sanity.sh"; rc=$?
 say "done in $((SECONDS - T0))s (live sanity rc $rc)"

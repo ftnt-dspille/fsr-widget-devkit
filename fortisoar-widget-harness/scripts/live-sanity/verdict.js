@@ -16,9 +16,14 @@ const SKIP = "SKIP";
 // WARN: healthy but slow (answered after retries, inside the box patience policy). It counts as a
 // pass, with its detail shown; it is never a failure and never "not run".
 const WARN = "WARN";
+// OUT: a check outside this run's widget scope (its code is not in the batch). Named in the
+// report, never counted: a widget-only run is not PARTIAL for an assistant check it never owed.
+const OUT = "OUT";
 
 function computeVerdict(results) {
-  const list = Array.isArray(results) ? results : [];
+  const all = Array.isArray(results) ? results : [];
+  const list = all.filter((r) => r.status !== OUT);
+  const outOfScope = all.filter((r) => r.status === OUT);
   const failed = list.filter((r) => r.status === FAIL);
   // Anything that is not an explicit PASS, WARN or FAIL is treated as not run: an
   // unknown status must never count toward VERIFIED.
@@ -35,11 +40,12 @@ function computeVerdict(results) {
     passed: passed.map((r) => r.name),
     failed: failed.map((r) => ({ name: r.name, detail: r.detail || "" })),
     notRun: notRun.map((r) => ({ name: r.name, reason: r.detail || "no reason given" })),
+    outOfScope: outOfScope.map((r) => ({ name: r.name, reason: r.detail || "out of scope" })),
   };
 }
 
 function formatReport(results, v, { box, seconds } = {}) {
-  const mark = { PASS: "ok  ", WARN: "warn", FAIL: "FAIL", SKIP: "skip" };
+  const mark = { PASS: "ok  ", WARN: "warn", FAIL: "FAIL", SKIP: "skip", OUT: "NOT " };
   const lines = [];
   for (const r of results) {
     const t = r.ms != null ? ` (${(r.ms / 1000).toFixed(1)}s)` : "";
@@ -49,11 +55,15 @@ function formatReport(results, v, { box, seconds } = {}) {
     lines.push("  NOT RUN (not verified):");
     for (const n of v.notRun) lines.push(`    - ${n.name}: ${n.reason}`);
   }
+  if (v.outOfScope.length) {
+    lines.push("  NOT RUN (out of this batch's scope, not owed by it):");
+    for (const n of v.outOfScope) lines.push(`    - ${n.name}: ${n.reason}`);
+  }
   const where = box ? ` on ${box}` : "";
   const dur = seconds != null ? ` in ${seconds}s` : "";
   lines.push(`[[LIVE-SANITY-${v.verdict}]] ${v.passed.length} passed, ${v.failed.length} failed, ` +
-    `${v.notRun.length} not run${where}${dur}`);
+    `${v.notRun.length} not run, ${v.outOfScope.length} out of scope${where}${dur}`);
   return lines.join("\n");
 }
 
-module.exports = { computeVerdict, formatReport, PASS, FAIL, SKIP, WARN };
+module.exports = { computeVerdict, formatReport, PASS, FAIL, SKIP, WARN, OUT };
