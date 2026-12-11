@@ -18,7 +18,8 @@ describe("run_from_main.sh uses the bash on PATH and stops early when it is too 
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(rfm.indexOf("set -euo pipefail"));
     expect(rfm).not.toMatch(/\/opt\/homebrew\/bin\/bash|\/usr\/local\/bin\/bash|exec "\$b"/);
-    expect(rfm).toMatch(/brew install bash/);
+    expect(rfm).not.toMatch(/homebrew|brew install/i);
+    expect(rfm).toMatch(/first on PATH/);
   });
 });
 
