@@ -156,7 +156,7 @@ if [[ -n "${WIDGETS:-}" && -z "${BATCH_EXTRA_WIDGETS+x}" ]]; then deploy_widgets
 
 if [[ ! -f "$TREE/agent-tree.json" ]]; then
     say "creating the integration tree ($TREE_NAME), first use only"
-    AT create "$TREE_NAME" framework=integration connector=integration root=integration \
+    AT_NO_SELFCHECK=1 AT create "$TREE_NAME" framework=integration connector=integration root=integration \
         agenticAssistant=integration agenticAssistantMonitor=integration >/dev/null || die "could not create the integration tree (does every repo have an integration branch? bash scripts/integrate.sh init)"
 fi
 # The opt-in widget repos (batch-ship WIDGETS=): a worktree of each in the integration tree, then the same fetch,
