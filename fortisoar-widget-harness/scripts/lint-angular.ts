@@ -697,7 +697,7 @@ function lintWidget(widgetDir: string): void {
 // shipped to a box WITHOUT SOAR's publish step (e.g. a raw REST import) leaves the
 // widget registered under the wrong name: the dashboard then renders the template
 // uncompiled (literal `{{ }}`). The packaged tgz keeps DevCtrl; SOAR's publish
-// strips `Dev` to the final `Ctrl`. This runs here so `make lint` / widget-push /
+// strips `Dev` to the final `Ctrl`. This runs here so `make lint` / make stable /
 // ship-verify fail BEFORE a wrong-form source is ever packaged or shipped.
 function checkControllerForm(widgetRoot: string, info: Record<string, unknown>): void {
   if (!info || !info.name || !info.version) return;
