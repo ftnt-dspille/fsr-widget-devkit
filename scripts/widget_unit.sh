@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The widget jest unit run of the ship paths (widget-push, ship-verify, the version bump): `widget_unit.sh <widgets_src> <widget>`.
+# The widget jest unit run of the ship paths (ship-verify, the version bump): `widget_unit.sh <widgets_src> <widget>`.
 # In the Linux container by default (the same suites take ~30s there against 5-13 min on the Mac host, where process
 # starts stall); the host only when no engine answers or DOOR_DOCKER=0, and that is said loudly because it is the slow path.
 # A red container run is a red run: only "no engine" falls back, never a test failure.

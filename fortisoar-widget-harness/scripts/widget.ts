@@ -201,7 +201,7 @@ function die(msg: string): never {
   process.exit(2);
 }
 
-// A box-only dev push (widget push) reaches only a lab box over REST -- no GitHub,
+// A box-only dev push (a widget pushed through ship.sh) reaches only a lab box over REST -- no GitHub,
 // no PyPI -- so agents may run it directly. A release path (widget ship) stays the
 // user's: under Claude Code (CLAUDECODE=1) it needs a human's CONFIRM_DEPLOY=1.
 function requireHuman(what: string, boxOnly = false): void {

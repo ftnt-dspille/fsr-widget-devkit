@@ -15,7 +15,7 @@
 #   scripts/ship.sh [widgetId] [--bump patch|minor|major] [--no-push] [--restart]
 #
 # Env (all optional, sensible defaults):
-#   FSR_ENV_FILE   path to the .env to source   (default: fsr_core .env)
+#   FSR_ENV_FILE   path to the .env to source   (default: the harness's own .env)
 #   PORT           harness port                  (default: 14400)
 #   WIDGETS_SRC    widgets source dir            (default: ../widgets-src)
 #
@@ -41,7 +41,7 @@ fi
 
 # ---- config -----------------------------------------------------------------
 PORT="${PORT:-14400}"
-FSR_ENV_FILE="${FSR_ENV_FILE:-${HOME}/PycharmProjects/FSRPlaybookYaml/.env}"
+FSR_ENV_FILE="${FSR_ENV_FILE:-$HARNESS_DIR/.env}"
 WIDGETS_SRC="${WIDGETS_SRC:-$REPO_DIR/widgets-src}"
 LOG_FILE="$HARNESS_DIR/.harness.$PORT.log"
 PID_FILE="$HARNESS_DIR/.harness.$PORT.pid"
@@ -67,7 +67,7 @@ warn() { printf '\033[1;33m! %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ---- 1. sanity: env file ----------------------------------------------------
-[ -f "$FSR_ENV_FILE" ] || die "env file not found: $FSR_ENV_FILE"
+[ -f "$FSR_ENV_FILE" ] || die "env file not found: $FSR_ENV_FILE (create the harness .env from .env.example, or pass FSR_ENV_FILE=<path to a box env file>; make dev-ship sets it for you)"
 
 # Source it so THIS process -- and the server we spawn -- share the same env.
 set -a

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Live sanity after a dev push: the ONE entry point every push path calls
-# (widget-push here; deploy / loop / ship-dev / dev-push in the connector repo),
-# and `make doctor BOX=<name> SANITY=1` for a re-check without pushing.
+# (dev-ship and stable call it; `make doctor BOX=<name> SANITY=1` re-checks without a push).
 #
 #   BOX=<alias>                            box, resolved through the pyfsr registry
 #                                          ($CONN_REPO/scripts/box.sh; no default)
@@ -31,7 +30,7 @@ resolve_box env || exit 2
 export LIVE_SANITY_ENV_FILE="$BOX_ENV" LIVE_SANITY_BOX="$BOX" CONN_REPO
 # Scope from what is being proven: when every stamped repo is a widget repo
 # (its HEAD has widget/info.json), run only those widgets' checks plus the
-# box-wide ones, as widget-push does. A connector, framework or root stamp
+# box-wide ones, as a single-widget deploy does. A connector, framework or root stamp
 # changes what every check exercises, so it keeps the full set. WIDGETS= wins.
 if [[ -z "${WIDGETS:-}" && -n "${LIVE_SANITY_STAMP_REPOS:-}" ]]; then
     _scope=""; _all_widgets=1
