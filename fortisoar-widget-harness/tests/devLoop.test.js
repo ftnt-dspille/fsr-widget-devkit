@@ -61,7 +61,7 @@ beforeAll(() => {
   fs.writeFileSync(path.join(T, "bin", "docker"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const stubs = {
     connector: { "scripts/box.sh": '#!/usr/bin/env bash\ncase "$BOX" in stab) echo "BOX=stab is a STABLE box: it takes code only through make stable" >&2; exit 2;; silent) exit 0;; esac\necho "$BOX /dev/null"\n',
-      "scripts/dev_push.sh": '#!/usr/bin/env bash\necho "dev_push BOX=$BOX FSR_SRC=$FSR_SRC sanity_skipped=${SKIP_LIVE_SANITY:-} reason=${SKIP_LIVE_SANITY_REASON:-}" >> "$CALLS"\n' },
+      "scripts/dev_push.sh": '#!/usr/bin/env bash\necho "dev_push BOX=$BOX FSR_SRC=$FSR_SRC sanity_skipped=${SKIP_LIVE_SANITY:-} reason=${SKIP_LIVE_SANITY_REASON:-} args=$*" >> "$CALLS"\n' },
     root: { "fortisoar-widget-harness/scripts/ship.sh": '#!/usr/bin/env bash\necho "ship $1" >> "$CALLS"\n',
       "scripts/live-sanity.sh": '#!/usr/bin/env bash\necho "sanity $BOX" >> "$CALLS"\necho "WIDGETS=$WIDGETS STAMPS=$LIVE_SANITY_STAMP_REPOS" >> "$CALLS.scope"\nIFS=: read -ra D <<< "$LIVE_SANITY_STAMP_REPOS"\nfor d in "${D[@]}"; do n=$(basename "$d"); s=$(git -C "$d" rev-parse HEAD); mkdir -p "$FSR_LIVE_SANITY_DIR/$n"\n echo "{\\"verdict\\":\\"${SANITY_VERDICT:-VERIFIED}\\",\\"dirty\\":false,\\"box\\":\\"$BOX\\",\\"sha\\":\\"$s\\"}" > "$FSR_LIVE_SANITY_DIR/$n/$s.json"; done\nexit 0\n' },
     framework: { "fsr_playbooks/x.py": "x = 1\n" },
@@ -460,6 +460,30 @@ describe("make batch-ship WIDGETS=", () => {
     expect(calls()).not.toContain(`ship ${WID}`);
   });
 
+  test("a batch deploys only its changed roles: an unchanged framework is never dev-patched onto the box", () => {
+    for (const n of NAMES) advance(n);
+    advanceWidget();
+    fs.writeFileSync(path.join(T, "calls.log"), "");
+    const r = run("dev_ship.sh", [], { BOX: "box1", BATCH_EXTRA_WIDGETS: WID, BATCH_CHANGED_ROLES: "root", BATCH_WIDGETS_SRC: WSRC() });
+    expect(r.code).toBe(0);
+    expect(calls().filter((c) => c.startsWith("dev_push"))).toEqual([]);
+    expect(calls()).not.toContain("ship agenticAssistant");
+    expect(calls()).not.toContain("ship agenticAssistantMonitor");
+    expect(calls()).toContain(`ship ${WID}`);
+  });
+
+  test("a batch that changes only the connector pushes the connector alone: framework untouched", () => {
+    for (const n of NAMES) advance(n);
+    advanceWidget();
+    fs.writeFileSync(path.join(T, "calls.log"), "");
+    const r = run("dev_ship.sh", [], { BOX: "box1", BATCH_EXTRA_WIDGETS: WID, BATCH_CHANGED_ROLES: "conn", BATCH_WIDGETS_SRC: WSRC() });
+    expect(r.code).toBe(0);
+    const pushes = calls().filter((c) => c.startsWith("dev_push"));
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatch(/args=--connector-only/);
+    expect(calls()).not.toContain("ship agenticAssistantMonitor");
+  });
+
   test("a widget-only batch is live-checked for its widgets only: no assistant scope, no assistant stamps", () => {
     for (const n of NAMES) advance(n);
     advanceWidget();
@@ -481,7 +505,9 @@ describe("make batch-ship WIDGETS=", () => {
     expect(r.code).toBe(0);
     const scope = fs.readFileSync(path.join(T, "calls.log.scope"), "utf8");
     expect(scope).toMatch(new RegExp(`^WIDGETS=agenticAssistant,agenticAssistantMonitor,${WID} `));
-    expect(scope).toMatch(/widgets-src\/agenticAssistant:/);
+    // the assistant widget did not change in this batch: it is checked (in scope) but not stamped, deployed or recorded
+    expect(scope).not.toMatch(/widgets-src\/agenticAssistant:/);
+    expect(scope).not.toMatch(/widgets-src\/agenticAssistantMonitor/);
   });
 
   test("a widget head whose live-sanity stamp is not VERIFIED refuses the batch, naming it; nothing is promoted", () => {

@@ -205,14 +205,20 @@ done
 [[ -z "${DEV_SHIP_SKIP_DEPLOY:-}" ]] || { say "checks passed (DEV_SHIP_SKIP_DEPLOY=1): nothing deployed"; exit 0; }
 
 # --- deploy: the existing mechanics, run from the integration tree -----------------------------
+# A batch (BATCH_CHANGED_ROLES set) deploys only the roles it changed, plus its named widgets. An unchanged framework
+# is never dev-patched onto the box (the workers would then carry a non-release framework). Unset: every role, as before.
+batch_has() { [[ -z "${BATCH_CHANGED_ROLES+x}" ]] || [[ ",${BATCH_CHANGED_ROLES}," == *",$1,"* ]]; }
 deploy_rc=0
-if [[ "${HEAD[connector]}" != "${OLD[connector]}" || "${HEAD[framework]}" != "${OLD[framework]}" ]]; then
-    say "connector ${HEAD[connector]:0:9} + framework ${HEAD[framework]:0:9} -> $BOX"
-    ( eval "$(AT env "$TREE_NAME")"; cd "$TREE/connector" && SKIP_LIVE_SANITY=1 SKIP_LIVE_SANITY_REASON="dev-ship runs live sanity once after every repo is deployed" BOX="$BOX" FSR_SRC="$TREE/framework" bash scripts/dev_push.sh ) || deploy_rc=1
-else say "connector and framework are already at integration on $BOX"; fi
-if [[ "${HEAD[root]}" != "${OLD[root]}" && -f "$TREE/root/fortisoar-widget-harness/package.json" ]]; then ( cd "$TREE/root/fortisoar-widget-harness" && pnpm -s build >/dev/null ) || deploy_rc=1; fi
+dp_args=(); batch_has framework || dp_args=(--connector-only)
+if { batch_has framework && [[ "${HEAD[framework]}" != "${OLD[framework]}" ]]; } \
+   || { batch_has conn && [[ "${HEAD[connector]}" != "${OLD[connector]}" ]]; }; then
+    say "connector ${HEAD[connector]:0:9} + framework ${HEAD[framework]:0:9} -> $BOX${dp_args[0]:+ (connector only: framework not in this batch)}"
+    ( eval "$(AT env "$TREE_NAME")"; cd "$TREE/connector" && SKIP_LIVE_SANITY=1 SKIP_LIVE_SANITY_REASON="dev-ship runs live sanity once after every repo is deployed" BOX="$BOX" FSR_SRC="$TREE/framework" bash scripts/dev_push.sh ${dp_args[@]+"${dp_args[@]}"} ) || deploy_rc=1
+else say "connector and framework are already at integration on $BOX, or not in this batch"; fi
+if [[ "${HEAD[root]}" != "${OLD[root]}" && -f "$TREE/root/fortisoar-widget-harness/package.json" ]] && batch_has root; then ( cd "$TREE/root/fortisoar-widget-harness" && pnpm -s build >/dev/null ) || deploy_rc=1; fi
 for w in agenticAssistant agenticAssistantMonitor "${EXTRA[@]}"; do
     (( deploy_rc == 0 )) || break
+    if ! batch_has "$w" && [[ " ${EXTRA[*]} " != *" $w "* ]]; then say "$w: not in this batch, not deployed"; continue; fi
     [[ "${HEAD[$w]}" != "${OLD[$w]}" ]] || { say "$w is already at integration on $BOX"; continue; }
     say "widget $w ${HEAD[$w]:0:9} -> $BOX"
     ( cd "$TREE/root/fortisoar-widget-harness" && VIA_WIDGET_PUSH=1 FSR_ENV_FILE="$ENVF" PORT=14400 WIDGETS_SRC="$TREE/root/widgets-src" bash scripts/ship.sh "$w" ) || deploy_rc=1
@@ -220,8 +226,13 @@ done
 # What reached the box is recorded even when a later step fails: the additive rule must see it.
 if (( deploy_rc == 0 )); then
     # Same file and top-level keys as ever (box + one sha per repo), plus the box_record.sh meta that names who deployed what.
-    br_write_integration "framework=${HEAD[framework]}" "connector=${HEAD[connector]}" "agenticAssistant=${HEAD[agenticAssistant]}" \
-        "agenticAssistantMonitor=${HEAD[agenticAssistantMonitor]}" "root=${HEAD[root]}" || die "could not write the per-box record"
+    # A batch records only the roles it deployed: a role left out of the batch keeps the sha the box really runs.
+    rec=()
+    for k in framework:framework connector:conn agenticAssistant:agenticAssistant agenticAssistantMonitor:agenticAssistantMonitor root:root; do
+        key="${k%%:*}"; role="${k#*:}"
+        batch_has "$role" && rec+=("$key=${HEAD[$key]}")
+    done
+    br_write_integration "${rec[@]}" || die "could not write the per-box record"
     (( ${#EXTRA[@]} )) && { br_write_integration $(for w in "${EXTRA[@]}"; do printf '%s=%s ' "$w" "${HEAD[$w]}"; done) || die "could not write the per-box record"; }
 else
     die "a deploy step failed; the box state is unknown, so ${STATE##*/} was left as it was. Read the error above"
@@ -240,10 +251,13 @@ if [[ -n "${BATCH_CHANGED_ROLES+x}" ]]; then
     chg=",${BATCH_CHANGED_ROLES},"
     chg_has() { [[ "$chg" == *",$1,"* ]]; }
     ls_scope=(); st=()
+    # The assistant widgets are in scope when assistant-side code changed (their checks exercise the connector); only a
+    # widget that itself changed is stamped.
     if chg_has framework || chg_has conn || chg_has agenticAssistant || chg_has agenticAssistantMonitor; then
         ls_scope+=(agenticAssistant agenticAssistantMonitor)
-        st+=("$TREE/root/widgets-src/agenticAssistant" "$TREE/root/widgets-src/agenticAssistantMonitor")
     fi
+    if chg_has agenticAssistant; then st+=("$TREE/root/widgets-src/agenticAssistant"); fi
+    if chg_has agenticAssistantMonitor; then st+=("$TREE/root/widgets-src/agenticAssistantMonitor"); fi
     if chg_has root; then st+=("$TREE/root"); fi
     if chg_has framework; then st+=("$TREE/framework"); fi
     if chg_has conn; then st+=("$TREE/connector"); fi
