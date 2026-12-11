@@ -14,6 +14,12 @@
 # The script also gets RUN_FROM_MAIN_SHA=<the main commit it came from>, so helpers it
 # sources come from that same commit, not from a checkout that may predate them.
 # RUN_FROM_MAIN_QUIET=1 drops the one-line "from origin/main <sha>" notice.
+# Root tooling needs bash 4+ (declare -A, mapfile, `source <(...)`). It runs the `bash` on your PATH
+# (#!/usr/bin/env bash), never a hard-coded path, so it works for anyone whose PATH has a bash 4+.
+if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
+  echo "run_from_main: needs bash 4+, but the bash on PATH is ${BASH_VERSION} ($(command -v bash)). Put a bash 4+ first on PATH." >&2
+  exit 2
+fi
 set -euo pipefail
 name="${1:?usage: run_from_main.sh <script> [args...]}"; shift
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

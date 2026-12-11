@@ -167,7 +167,7 @@ async function main() {
 }
 
 // The repos whose code the CALLING PUSH put on the box, ':'-separated in
-// LIVE_SANITY_STAMP_REPOS (widget-push: the widget; deploy: the connector;
+// LIVE_SANITY_STAMP_REPOS (a widget push: the widget; deploy: the connector;
 // loop/dev-push: connector + framework + the assistant widget; ship-dev: the
 // framework). Empty (a doctor re-check) writes no stamp: a re-check did not put
 // any local commit on the box, so it cannot prove one.

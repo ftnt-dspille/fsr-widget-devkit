@@ -123,7 +123,7 @@ stop: ## Kill both the dev (14400) and test (14401) servers
 	-lsof -ti:$(DEV_PORT)  | xargs kill -9 2>/dev/null || true
 	-lsof -ti:$(TEST_PORT) | xargs kill -9 2>/dev/null || true
 
-# Ship paths (widget-push, ship-verify) run test-unit, which skips the repo's
+# Ship paths (ship-verify, dev-ship) run test-unit, which skips the repo's
 # own TOOLING suites (push/promote/guard/box-role tests that spawn make and git
 # hundreds of times; the ONE list is TOOLING_SUITES in fortisoar-widget-harness/
 # jest.config.js). Those belong to the repo's own gate: `make test-full` (= `make test`).
@@ -305,7 +305,7 @@ ship-verify: deploy-guard harness-build ## CANONICAL ship path: lint→typecheck
 # The stable-box path: the ONLY way code reaches a stable (customer demo) box. Build
 # the promoted mains and install them through the FortiSOAR Import Wizard, over REST.
 # No ssh, no rsync, no PyPI for the framework (it is bundled in the connector). Every
-# ssh target above (push, widget-push, doctor SANITY, ship-verify) refuses a
+# ssh target above (push, doctor SANITY, ship-verify, dev-ship) refuses a
 # stable box; scripts/stable.sh refuses unless each repo is clean, on remote main and
 # VERIFIED on an experimental box (scripts/stable_guard.py).
 release-check: ## BATCH GATE before make stable: the full connector suite (container), the framework suites and green CI on every main; records the heads, which make stable requires
