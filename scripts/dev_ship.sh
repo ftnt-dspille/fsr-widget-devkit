@@ -30,6 +30,9 @@ set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "dev-ship: $*" >&2; exit 2; }
 say() { echo "dev-ship: $*"; }
+# The remote a repo's main tracks, read from the repo's common git dir: a tree worktree has no main of its own,
+# so reading it there named "origin" for a repo whose remote is not called origin (the failed fetch of agenticAssistant).
+tree_remote() { local c r; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; r="$(git --git-dir="$c" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 [[ -n "${BOX:-}" ]] || die "BOX=<experimental alias> is required (there is no default box and none is picked for you)"
 command -v jq >/dev/null || die "jq is required"
 CONN="${CONN_REPO:-$(bash "$HERE/scripts/repo_paths.sh" conn)}"
@@ -99,7 +102,7 @@ deploy_widgets() {
             || die "could not create the widget tree (does each widget have an integration branch? bash scripts/integrate.sh init)"
     fi
     # the harness that installs is root's integration head (rebuilt when it moved)
-    root_rem="$(git -C "$WT/root" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; root_rem="${root_rem:-origin}"
+    root_rem="$(tree_remote "$WT/root")"; root_rem="${root_rem:-origin}"
     before="$(git -C "$WT/root" rev-parse HEAD)"
     GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$WT/root" fetch -q "$root_rem" integration 2>/dev/null || die "root: could not fetch $root_rem/integration"
     git -C "$WT/root" checkout -q --detach "refs/remotes/$root_rem/integration" 2>/dev/null || die "root: the widget tree's checkout is dirty or could not move to $root_rem/integration"
@@ -109,7 +112,7 @@ deploy_widgets() {
     for w in "${names[@]}"; do
         d="$WT/root/widgets-src/$w"
         [[ -e "$d/.git" ]] || die "$w: no widget repo at $d (the tree was made without it: remove $WT and run again)"
-        rem="$(git -C "$d" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; rem="${rem:-origin}"
+        rem="$(tree_remote "$d")"; rem="${rem:-origin}"
         GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" main integration 2>/dev/null || die "$w: could not fetch $rem main and integration. Nothing was deployed"
         git -C "$d" checkout -q --detach "refs/remotes/$rem/integration" 2>/dev/null || die "$w: the tree's checkout is dirty or could not move to $rem/integration"
         head="$(git -C "$d" rev-parse HEAD)"
@@ -162,7 +165,7 @@ EXTRA=(); if [[ -n "${BATCH_EXTRA_WIDGETS:-}" ]]; then IFS=, read -ra EXTRA <<< 
 WSRC="${BATCH_WIDGETS_SRC:-$(bash "$HERE/scripts/repo_paths.sh" root)/widgets-src}"
 for w in "${EXTRA[@]}"; do
     [[ -e "$WSRC/$w/.git" ]] || die "$w: no widget repo at $WSRC/$w"
-    src_rem="$(git -C "$WSRC/$w" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; src_rem="${src_rem:-origin}"
+    src_rem="$(tree_remote "$WSRC/$w")"; src_rem="${src_rem:-origin}"
     GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$WSRC/$w" fetch -q "$src_rem" integration 2>/dev/null || die "$w: could not fetch $src_rem/integration"
     if [[ ! -e "$TREE/root/widgets-src/$w/.git" ]]; then
         mkdir -p "$TREE/root/widgets-src"
@@ -173,7 +176,7 @@ for w in "${EXTRA[@]}"; do
 done
 declare -A HEAD=() OLD=()
 for r in "${REPOS[@]}"; do
-    d="$(dest "$r")"; rem="$(git -C "$d" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; rem="${rem:-origin}"
+    d="$(dest "$r")"; rem="$(tree_remote "$d")"; rem="${rem:-origin}"
     GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" integration 2>/dev/null || die "$r: could not fetch $rem/integration"
     git -C "$d" checkout -q --detach "refs/remotes/$rem/integration" 2>/dev/null || die "$r: the tree's checkout is dirty or could not move to $rem/integration"
     HEAD[$r]="$(git -C "$d" rev-parse HEAD)"
@@ -184,7 +187,7 @@ done
 for r in "${REPOS[@]}"; do
     old="${OLD[$r]}"; [[ -n "$old" ]] || continue
     d="$(dest "$r")"
-    git -C "$d" cat-file -e "$old^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$(git -C "$d" for-each-ref --format='%(upstream:remotename)' refs/heads/main)" 2>/dev/null
+    git -C "$d" cat-file -e "$old^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$(tree_remote "$d")" 2>/dev/null
     if br_is_worktree_record "$r"; then
         # Someone's working-tree deploy: WIP that integration was never going to contain. Name it, do not block.
         lost="$(br_replaced_parts "$r" "$d" "${HEAD[$r]}")"   # the working-tree parts integration does not contain
