@@ -63,8 +63,8 @@ check: ## 1. Tests for what you changed, no box: every step in a Linux container
 integrate: ## 2a. Merge your feature branch into the repo's shared integration branch and push it (rebases the race, never forces). Tree: every repo ahead of main
 	@$(RFM) integrate.sh
 
-dev-ship: ## 2b. Deploy the integration heads to BOX=<experimental alias>, recycle, live sanity once. Additive: refuses a deploy that would not contain what the box runs. Short lock, no queue, no box pick
-	@BOX='$(BOX)' $(RFM) dev_ship.sh
+dev-ship: ## 2b. Deploy the integration heads to BOX=<experimental alias> (WIDGETS=<a,b>: only those widgets, from any widgets-src repo), recycle, live sanity once. Additive: refuses a deploy that would not contain what the box runs. Short lock, no queue, no box pick
+	@BOX='$(BOX)' WIDGETS='$(WIDGETS)' $(RFM) dev_ship.sh
 
 batch-ship: ## 3. Dev-ship, require live sanity and green CI on the integration heads, write ONE batch stamp, promote integration to main (framework first). BOX=<experimental alias>; WIDGETS=<name>[,<name>] also lands those widgets-src repos; DRY_RUN=1 checks only
 	@BOX='$(BOX)' DRY_RUN='$(DRY_RUN)' BATCH_WIDGETS='$(WIDGETS)' $(RFM) batch_ship.sh

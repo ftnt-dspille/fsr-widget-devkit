@@ -22,6 +22,10 @@
 # root's widgets-src) to the same integration tree: their integration heads are fetched, additive-checked, deployed
 # with ship.sh, recorded and stamped by live sanity like the widgets above. Unset, nothing changes.
 # DEV_SHIP_SKIP_DEPLOY=1 (test hook) stops after the checks and the state read. Exit: 0 VERIFIED or PARTIAL.
+if (( ${BASH_VERSINFO[0]:-0} < 4 )); then
+    echo "dev-ship: needs bash 4+, but the bash on PATH is ${BASH_VERSION} ($(command -v bash)). Put a newer bash first on PATH (brew install bash; Homebrew's bin before /bin)." >&2
+    exit 2
+fi
 set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "dev-ship: $*" >&2; exit 2; }
@@ -72,6 +76,81 @@ AT() { RUN_FROM_MAIN_QUIET=1 $RFM agent_tree.sh "$@"; }
 REPOS=(framework connector agenticAssistant agenticAssistantMonitor root)
 TREES="${AGENT_TREES:-${TMPDIR:-/tmp}/agent-trees}"; TREE="$TREES/$TREE_NAME"
 dest() { case "$1" in framework|connector|root) echo "$TREE/$1" ;; *) echo "$TREE/root/widgets-src/$1" ;; esac; }
+# --- WIDGETS=<a,b>: the named widgets from widgets-src, each at its integration head ----------------------
+# Its own tree (DEV_SHIP_WIDGET_TREE, default devship-widgets): root (the harness that installs) and those widget
+# repos only, so a repo that is not being deployed is never fetched. Each widget is installed alone (ship.sh). When
+# the box would otherwise see the same version again, the widget gets a patch bump first, as a commit on its
+# integration (pyfsr never installs a same-version widget). Recorded per box like the five repos, plus its version.
+deploy_widgets() {
+    local WT w d rem head old boxver before lost rc=0 root_rem
+    local -a names=() stamps=()
+    local WT_NAME="${DEV_SHIP_WIDGET_TREE:-devship-widgets}"
+    WT="$TREES/$WT_NAME"
+    IFS=, read -ra names <<< "$WIDGETS"
+    (( ${#names[@]} )) || die "WIDGETS is empty"
+    for w in "${names[@]}"; do
+        [[ "$w" =~ ^[A-Za-z0-9_-]+$ ]] || die "WIDGETS: '$w' is not a widget name (letters, digits, - and _; comma-separated)"
+        case "$w" in root|framework|connector) die "WIDGETS: '$w' is not a widget; the five repos deploy without WIDGETS" ;; esac
+    done
+    if [[ ! -f "$WT/agent-tree.json" ]]; then
+        say "creating the widget tree ($WT_NAME: root and ${names[*]}), first use only"
+        local -a spec=(); for w in "${names[@]}"; do spec+=("$w=integration"); done
+        AT_REPOS="root ${names[*]}" AT_NO_SELFCHECK=1 AT create "$WT_NAME" root=integration "${spec[@]}" >/dev/null \
+            || die "could not create the widget tree (does each widget have an integration branch? bash scripts/integrate.sh init)"
+    fi
+    # the harness that installs is root's integration head (rebuilt when it moved)
+    root_rem="$(git -C "$WT/root" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; root_rem="${root_rem:-origin}"
+    before="$(git -C "$WT/root" rev-parse HEAD)"
+    GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$WT/root" fetch -q "$root_rem" integration 2>/dev/null || die "root: could not fetch $root_rem/integration"
+    git -C "$WT/root" checkout -q --detach "refs/remotes/$root_rem/integration" 2>/dev/null || die "root: the widget tree's checkout is dirty or could not move to $root_rem/integration"
+    if [[ "$(git -C "$WT/root" rev-parse HEAD)" != "$before" && -f "$WT/root/fortisoar-widget-harness/package.json" ]]; then
+        ( cd "$WT/root/fortisoar-widget-harness" && pnpm -s build >/dev/null ) || die "root: the harness did not build at ${root_rem}/integration"
+    fi
+    for w in "${names[@]}"; do
+        d="$WT/root/widgets-src/$w"
+        [[ -e "$d/.git" ]] || die "$w: no widget repo at $d (the tree was made without it: remove $WT and run again)"
+        rem="$(git -C "$d" for-each-ref --format='%(upstream:remotename)' refs/heads/main)"; rem="${rem:-origin}"
+        GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" main integration 2>/dev/null || die "$w: could not fetch $rem main and integration. Nothing was deployed"
+        git -C "$d" checkout -q --detach "refs/remotes/$rem/integration" 2>/dev/null || die "$w: the tree's checkout is dirty or could not move to $rem/integration"
+        head="$(git -C "$d" rev-parse HEAD)"
+        old="$(jq -r --arg r "$w" '.[$r] // ""' "$STATE" 2>/dev/null)"
+        if [[ -n "$old" && "$old" == "$head" ]]; then say "$w is already at integration on $BOX"; stamps+=("$d"); continue; fi
+        if [[ -n "$old" ]]; then   # the additive rule, as for the five repos
+            if br_is_worktree_record "$w"; then
+                lost="$(br_replaced_parts "$w" "$d" "$head")"
+                [[ -z "$lost" ]] || say "WARNING: $w: BOX=$BOX runs a working-tree deploy that is NOT in integration; this deploy replaces it. Continuing."
+            else
+                git -C "$d" cat-file -e "$old^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" 2>/dev/null
+                git -C "$d" cat-file -e "$old^{commit}" 2>/dev/null \
+                    || die "$w: BOX=$BOX runs ${old:0:9}, which this machine cannot find, so it cannot be shown to be in integration. Nothing was deployed. Fetch that repo's remote, or ask the owner"
+                git -C "$d" merge-base --is-ancestor "$old" "$head" \
+                    || die "$w: integration (${head:0:9}) does not contain ${old:0:9}, which BOX=$BOX already runs, so this deploy would overwrite someone's work. Nothing was deployed. Merge origin/integration into your branch (or run make integrate again), then re-run make dev-ship"
+            fi
+        fi
+        boxver="$(jq -r --arg r "$w" '.meta[$r].version // ""' "$STATE" 2>/dev/null)"
+        FSR_TOOL_HOME="$HERE" python3 "$HERE/scripts/auto_bump.py" --widget "$w" --widget-dir "$d" ${boxver:+--box-version "$boxver"} \
+            || die "$w: could not bump it for the install (auto-bump says why above). Nothing was deployed"
+        # the bump, if any, is now the integration head: re-read it
+        GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d" fetch -q "$rem" integration 2>/dev/null || true
+        git -C "$d" checkout -q --detach "refs/remotes/$rem/integration" 2>/dev/null || die "$w: could not move to $rem/integration after the bump"
+        head="$(git -C "$d" rev-parse HEAD)"
+        say "widget $w ${head:0:9} -> $BOX"
+        ( cd "$WT/root/fortisoar-widget-harness" && VIA_WIDGET_PUSH=1 FSR_ENV_FILE="$ENVF" PORT=14400 WIDGETS_SRC="$WT/root/widgets-src" bash scripts/ship.sh "$w" ) \
+            || die "$w: the deploy failed; the box state is unknown, so ${STATE##*/} was left as it was. Read the error above"
+        br_write_integration "$w=$head" || die "could not write the per-box record"
+        br_set_version "$w" "$(jq -r '.version' "$d/widget/info.json")"
+        stamps+=("$d")
+    done
+    say "live sanity on $BOX"
+    local STAMPS_W; STAMPS_W="$(IFS=:; echo "${stamps[*]}")"
+    FSR_TOOL_HOME="$WT/root" BOX="$BOX" CONN_REPO="$CONN" WIDGETS_SRC="$WT/root/widgets-src" LIVE_SANITY_STAMP_REPOS="$STAMPS_W" \
+        bash "$WT/root/scripts/live-sanity.sh"; rc=$?
+    say "done in $((SECONDS - T0))s (live sanity rc $rc)"
+    return $rc
+}
+# batch-ship (BATCH_EXTRA_WIDGETS set, even empty) runs this script for its own widgets: WIDGETS= in that case is not ours.
+if [[ -n "${WIDGETS:-}" && -z "${BATCH_EXTRA_WIDGETS+x}" ]]; then deploy_widgets; exit $?; fi
+
 if [[ ! -f "$TREE/agent-tree.json" ]]; then
     say "creating the integration tree ($TREE_NAME), first use only"
     AT create "$TREE_NAME" framework=integration connector=integration root=integration \
