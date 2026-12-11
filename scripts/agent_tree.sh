@@ -82,6 +82,14 @@ safe_link() {
     ln -sfn "$src" "$dest"
 }
 
+# _exclude_in_shared PATTERN: add PATTERN to the shared checkout's local exclude (info/exclude is per common dir,
+# so every tree sees it; it is never tracked). Used for links to untracked-but-not-ignored shared files.
+_exclude_in_shared() {
+    local ex; ex="$(git -C "$ROOT_SRC" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+    mkdir -p "$(dirname "$ex")"
+    grep -qxF -- "$1" "$ex" 2>/dev/null || echo "$1" >> "$ex"
+}
+
 cmd_create() {
     local name="${1:?NAME required}"; shift
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "NAME must be [A-Za-z0-9._-]"
@@ -161,13 +169,28 @@ cmd_create() {
     done
     # Big read-only data stays shared: localData.js already falls back to the main
     # checkout for captures and introspection reports. fsr_src/ is partly tracked;
-    # its ignored entries (app.unmin.js and other platform extracts the lint
-    # indexer reads) are linked one by one, so tracked files stay the tree's own.
-    local e
+    # its ignored entries (other platform extracts the lint indexer reads) are linked
+    # one by one, so tracked files stay the tree's own.
+    local e top rest
     while IFS= read -r e; do
-        e="${e%/}"; [[ "$e" == fsr_src ]] && continue   # git lists the whole dir when nothing in it is tracked: never link a directory that is the tree's own
+        e="${e%/}"; [[ "$e" == fsr_src || "$e" == */.DS_Store ]] && continue   # git lists the whole dir when nothing in it is tracked: never link a directory that is the tree's own
         [[ -n "$e" && ! -e "$tree/root/$e" && ! -L "$tree/root/$e" ]] && { safe_link "$ROOT_SRC/$e" "$tree/root/$e" || true; }
     done < <(git -C "$ROOT_SRC" ls-files --others --ignored --exclude-standard --directory -- fsr_src 2>/dev/null)
+    # The FortiSOAR app shell (fsr_src/app.unmin.js) is proprietary and never committed, but it is only
+    # ignored where the shared checkout's .gitignore has the rule: a checkout on an older branch leaves it
+    # untracked and NOT ignored, and the --ignored listing above skipped it, so a fresh tree failed make doctor.
+    # So every untracked file under fsr_src is linked by its top-level entry, and that link goes into the
+    # shared checkout's local exclude (never tracked, so a `git add -A` in a tree cannot commit it).
+    while IFS= read -r e; do
+        [[ "$e" == fsr_src/* ]] || continue
+        rest="${e#fsr_src/}"; top="fsr_src/${rest%%/*}"
+        [[ -e "$tree/root/$top" || -L "$tree/root/$top" ]] && continue
+        mkdir -p "$tree/root/fsr_src"
+        safe_link "$ROOT_SRC/$top" "$tree/root/$top" && _exclude_in_shared "/$top" || true
+    done < <(git -C "$ROOT_SRC" ls-files --others --exclude-standard -- fsr_src 2>/dev/null)
+    if [[ ! -f "$ROOT_SRC/fsr_src/app.unmin.js" && ! -f "$ROOT_SRC/fsr_src/app_min/app.unmin.js" ]]; then
+        echo "agent_tree: note: $ROOT_SRC has no fsr_src/app.unmin.js (the FortiSOAR app shell is never in git): run make assets there; this tree's doctor will say NOT READY until then" >&2
+    fi
 
     cat > "$tree/agent-tree.env" <<EOF
 export AGENT_TREE='$tree'
