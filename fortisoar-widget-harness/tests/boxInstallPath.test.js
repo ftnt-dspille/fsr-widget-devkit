@@ -11,13 +11,13 @@ const { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..", "..");
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), "utf8");
 
-describe("run_from_main.sh re-execs under bash 4+ before anything else", () => {
+describe("run_from_main.sh uses the bash on PATH and stops early when it is too old", () => {
   const rfm = read("scripts", "run_from_main.sh");
-  test("the bash-version guard comes before the first set -e and names a newer bash", () => {
+  test("the bash-version guard comes before set -e and never hard-codes a bash path", () => {
     const guard = rfm.indexOf('BASH_VERSINFO[0]:-0}" -lt 4');
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(rfm.indexOf("set -euo pipefail"));
-    expect(rfm).toMatch(/\/opt\/homebrew\/bin\/bash/);
+    expect(rfm).not.toMatch(/\/opt\/homebrew\/bin\/bash|\/usr\/local\/bin\/bash|exec "\$b"/);
     expect(rfm).toMatch(/brew install bash/);
   });
 });

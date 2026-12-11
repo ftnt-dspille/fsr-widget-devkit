@@ -14,14 +14,10 @@
 # The script also gets RUN_FROM_MAIN_SHA=<the main commit it came from>, so helpers it
 # sources come from that same commit, not from a checkout that may predate them.
 # RUN_FROM_MAIN_QUIET=1 drops the one-line "from origin/main <sha>" notice.
-# Root tooling needs bash 4+ (declare -A, mapfile, and `source <(...)` of a sourced helper, which bash 3.2
-# silently skips). macOS /bin/bash is 3.2: re-exec under a newer bash, with its directory first on PATH so the
-# scripts' own `bash` calls get it too. Without one, say how to get it instead of failing later.
+# Root tooling needs bash 4+ (declare -A, mapfile, `source <(...)`). It runs the `bash` on your PATH
+# (#!/usr/bin/env bash), never a hard-coded one: put a bash 4+ first on PATH (Homebrew: /opt/homebrew/bin).
 if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
-  for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
-    if [ -x "$b" ]; then PATH="$(dirname "$b"):$PATH"; export PATH; exec "$b" "${BASH_SOURCE[0]}" "$@"; fi
-  done
-  echo "run_from_main: needs bash 4+ (this bash is ${BASH_VERSION}; macOS /bin/bash is 3.2). Install it: brew install bash" >&2
+  echo "run_from_main: needs bash 4+, but the bash on PATH is ${BASH_VERSION} ($(command -v bash)). Put a newer bash first on PATH (brew install bash; Homebrew's bin before /bin)." >&2
   exit 2
 fi
 set -euo pipefail
