@@ -247,10 +247,12 @@ cmd_verify() {
         [[ "$(cd "$link" && pwd -P)" == "$(cd "$tree/root/widgets-src" && pwd -P)" ]] \
             || { echo "FAIL harness widgets-src -> $(readlink "$link") (outside the tree)" >&2; bad=1; }
     fi
-    [[ "$(head -1 "$tree/connector/.fsr_src")" == "$tree/framework" ]] || { echo "FAIL connector/.fsr_src" >&2; bad=1; }
-    if [[ -x "$tree/connector/scripts/framework_dir.sh" ]]; then
-        local fw; fw="$(env -u FSR_SRC -u FSRPB_FRAMEWORK_DIR bash "$tree/connector/scripts/framework_dir.sh" "$tree/connector" 2>/dev/null || true)"
-        [[ "$fw" == "$(cd "$tree/framework" && pwd)" ]] || { echo "FAIL framework_dir.sh resolves to '$fw'" >&2; bad=1; }
+    if [[ " ${REPOS[*]} " == *" connector "* ]]; then   # a narrowed tree (AT_REPOS) may have no connector
+        [[ "$(head -1 "$tree/connector/.fsr_src")" == "$tree/framework" ]] || { echo "FAIL connector/.fsr_src" >&2; bad=1; }
+        if [[ -x "$tree/connector/scripts/framework_dir.sh" ]]; then
+            local fw; fw="$(env -u FSR_SRC -u FSRPB_FRAMEWORK_DIR bash "$tree/connector/scripts/framework_dir.sh" "$tree/connector" 2>/dev/null || true)"
+            [[ "$fw" == "$(cd "$tree/framework" && pwd)" ]] || { echo "FAIL framework_dir.sh resolves to '$fw'" >&2; bad=1; }
+        fi
     fi
     # The hooks that run in this tree's repos are the one central copy, at root main's guard.
     # The central hooks are machine state; a fixture world without them sets AT_NO_HOOKS_CHECK=1.
