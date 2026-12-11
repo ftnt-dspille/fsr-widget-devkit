@@ -12,7 +12,7 @@
 // login reports the UI checks as NOT RUN (PARTIAL), it never opens a window.
 
 const path = require("path");
-const { REGISTRY, selectChecks, ASSISTANT, MONITOR } = require("./checks");
+const { REGISTRY, selectChecks, outOfScopeChecks, ASSISTANT, MONITOR } = require("./checks");
 const { computeVerdict, formatReport } = require("./verdict");
 const { writeStamps, stampDir } = require("./stamp");
 
@@ -43,6 +43,8 @@ async function main() {
     results.push({ name, status: r.status, detail: r.detail, ms });
     console.log(`  ${r.status.padEnd(4)} ${name} ${r.detail || ""}`);
   };
+  // Out-of-scope checks are named, never run and never a silent pass (see checks.js outOfScopeChecks).
+  for (const c of outOfScopeChecks(REGISTRY, widgets)) record(c.name, { status: "OUT", detail: c.reason });
 
   // --- box_login: everything else needs it --------------------------------
   let soar;

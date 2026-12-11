@@ -100,9 +100,24 @@ if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then
 else AB="$HERE/scripts/auto_bump.py"; fi
 FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump failed; nothing was deployed or promoted"
 
+# The roles this batch changes: a role whose integration TREE equals its main is not in the batch (a clean merge of main
+# only changes history, never content). Its live sanity is not owed, its stamp is not needed, and it is not promoted.
+CHANGED=()
+for r in "${ROLES[@]}"; do
+    d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
+    rem="$(remote_of "$d")"
+    fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
+    if git -C "$d" diff --quiet "refs/remotes/$rem/main" "refs/remotes/$rem/integration"; then
+        say "$r: no change against main, not in this batch"
+    else CHANGED+=("$r"); fi
+done
+CHANGED_CSV="$(IFS=,; echo "${CHANGED[*]}")"
+ALL=("${CHANGED[@]}" "${EXTRA[@]}")
+say "batch roles: ${CHANGED_CSV:-none}${EXTRA_CSV:+ + widgets $EXTRA_CSV}"
+
 if [[ -z "${DRY_RUN:-}" ]]; then
     say "step 1: dev-ship the integration heads to $BOX"
-    RUN_FROM_MAIN_QUIET=1 BATCH_EXTRA_WIDGETS="$EXTRA_CSV" BATCH_WIDGETS_SRC="${WSRC:-}" $RFM dev_ship.sh || die "dev-ship failed or its live sanity did not pass; nothing was promoted"
+    RUN_FROM_MAIN_QUIET=1 BATCH_EXTRA_WIDGETS="$EXTRA_CSV" BATCH_CHANGED_ROLES="$CHANGED_CSV" BATCH_WIDGETS_SRC="${WSRC:-}" $RFM dev_ship.sh || die "dev-ship failed or its live sanity did not pass; nothing was promoted"
 fi
 
 for r in "${ROLES[@]}"; do
@@ -156,7 +171,7 @@ jq -n --arg box "$BOX" --argjson heads "$heads_json" --arg ts "$(date -u +%Y-%m-
 say "step 4: batch stamp written ($BATCH/stamp.json)"
 
 say "step 5: promote integration to main, framework first"
-for r in "${ROLES[@]}"; do
+for r in "${CHANGED[@]}"; do
     rerun=""; [[ "$r" == conn ]] && rerun="$DEFER"
     PROMOTE_CI_RERUN="$rerun" make -s -C "$HERE" promote REPO="${DIR[$r]}" BRANCH=integration \
         || die "promote stopped at $r. The repos before it are on main. Fix the cause and run make batch-ship again (it resumes: a repo already in main is skipped)"

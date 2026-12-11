@@ -234,4 +234,15 @@ function selectChecks(registry, widgets) {
   return live.filter((c) => !c.widgets || c.widgets.some((w) => widgets.includes(w)));
 }
 
-module.exports = { REGISTRY, selectChecks, ASSISTANT, MONITOR, sh, boxPolicy, boxTimeoutMs };
+// Checks that exist on this checkout but are not in this run's widget scope. They are
+// NAMED (status OUT, reason given) so a run never looks as if it covered them; they do
+// not count toward the verdict, because the batch never put their code on the box.
+function outOfScopeChecks(registry, widgets) {
+  if (!widgets || !widgets.length) return [];
+  const live = registry.filter((c) => !c.available || c.available());
+  return live
+    .filter((c) => c.widgets && !c.widgets.some((w) => widgets.includes(w)))
+    .map((c) => ({ ...c, reason: `out of scope: no ${c.widgets.join(" or ")} in this run (scope ${widgets.join(",")})` }));
+}
+
+module.exports = { REGISTRY, selectChecks, outOfScopeChecks, ASSISTANT, MONITOR, sh, boxPolicy, boxTimeoutMs };
