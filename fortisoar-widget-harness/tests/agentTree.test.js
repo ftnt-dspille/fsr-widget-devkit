@@ -69,6 +69,36 @@ test("create links the shared local-chat venv into the tree, and remove takes on
   expect(fs.existsSync(path.join(venv, "bin", "python"))).toBe(true);   // the shared venv is untouched
 });
 
+test("create links the shared app shell fsr_src/app.unmin.js even when git does not ignore it, so the tree's doctor passes", () => {
+  const w = world();
+  // The real repo tracks fsr_src/ files, so the tree gets the directory; track one here too.
+  g(w.root.dir, "fetch", "-q", "origin"); g(w.root.dir, "checkout", "-q", "-B", "main", "origin/main");
+  fs.mkdirSync(path.join(w.root.dir, "fsr_src"), { recursive: true });
+  fs.writeFileSync(path.join(w.root.dir, "fsr_src", "index.js"), "// tracked\n");
+  g(w.root.dir, "add", "fsr_src/index.js"); g(w.root.dir, "commit", "-qm", "fsr"); g(w.root.dir, "push", "-q", "origin", "main");
+  // Untracked and NOT ignored: the state of a shared checkout whose .gitignore predates the flat rule.
+  fs.writeFileSync(path.join(w.root.dir, "fsr_src", "app.unmin.js"), "/* shell */\n");
+  const r = at(w.env, "create", "ts");
+  expect(r.status).toBe(0);
+  expect(r.stderr).not.toMatch(/has no fsr_src\/app\.unmin\.js/);
+  const link = path.join(T, "trees", "ts", "root", "fsr_src", "app.unmin.js");
+  expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+  expect(fs.readFileSync(link, "utf8")).toBe("/* shell */\n");
+  const doctor = spawnSync("python3", [path.join(ROOT, "scripts", "fsr_src_check.py"), "--root", path.join(T, "trees", "ts", "root")], { encoding: "utf8" });
+  expect(doctor.stdout + doctor.stderr).not.toMatch(/app\.unmin\.js is missing/);
+  expect(g(path.join(T, "trees", "ts", "root"), "status", "--porcelain")).not.toMatch(/fsr_src/);   // the link is not an untracked file
+  expect(at(w.env, "remove", "ts").status).toBe(0);
+  expect(fs.readFileSync(path.join(w.root.dir, "fsr_src", "app.unmin.js"), "utf8")).toBe("/* shell */\n");   // the shared file is untouched
+});
+
+test("create without a shared app shell says so by name, and does not link a missing file", () => {
+  const w = world();
+  const r = at(w.env, "create", "tn");
+  expect(r.status).toBe(0);
+  expect(r.stderr).toMatch(/has no fsr_src\/app\.unmin\.js/);
+  expect(fs.existsSync(path.join(T, "trees", "tn", "root", "fsr_src", "app.unmin.js"))).toBe(false);
+});
+
 test("create links the framework and connector venvs (their commit hooks need .venv/bin/python), ignored by git", () => {
   const w = world();
   for (const s of [w.fw, w.conn]) {
