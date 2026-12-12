@@ -67,7 +67,7 @@ dev-ship: ## 2b. Deploy the integration heads to BOX=<experimental alias> (WIDGE
 	@BOX='$(BOX)' WIDGETS='$(WIDGETS)' $(RFM) dev_ship.sh
 
 batch-ship: ## 3. Dev-ship, require live sanity and green CI on the integration heads, write ONE batch stamp, promote integration to main (framework first). BOX=<experimental alias>; WIDGETS=<name>[,<name>] also lands those widgets-src repos; DRY_RUN=1 checks only
-	@BOX='$(BOX)' DRY_RUN='$(DRY_RUN)' BATCH_WIDGETS='$(WIDGETS)' $(RFM) batch_ship.sh
+	@BOX='$(BOX)' DRY_RUN='$(DRY_RUN)' BATCH_WIDGETS='$(WIDGETS)' ONLY='$(ONLY)' $(RFM) batch_ship.sh
 
 test-docker: ## Harness jest suites in a Linux container (starts Colima if needed): seconds instead of minutes. TESTS=<pattern>; WIDGET=<name> adds that widget's unit tests. A local check; promote still needs CI
 	@TESTS="$(TESTS)" TEST_DOCKER_WIDGET="$(WIDGET)" TEST_DOCKER_WIDGETS_SRC="$(WIDGETS_SRC)" bash scripts/test_docker.sh

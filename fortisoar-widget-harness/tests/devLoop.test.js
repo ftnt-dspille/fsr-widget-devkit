@@ -521,6 +521,32 @@ describe("make batch-ship WIDGETS=", () => {
     expect(wmain()).toBe("");
   });
 
+  test("ONLY=root promotes only root; framework, conn and agenticAssistant(+Monitor) integration and main are untouched", () => {
+    const heads = Object.fromEntries(NAMES.map((n) => [n, advance(n)]));   // every role is ahead of main
+    const remoteRef = (n, ref) => execFileSync("git", ["--git-dir", remote(n), "rev-parse", ref], { env: GITENV, encoding: "utf8" }).trim();
+    const r = batch({ PATH: `${path.join(T, "bin")}:${process.env.PATH}`, ONLY: "root" });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/not promoted: framework, conn, agenticAssistant, agenticAssistantMonitor \(excluded by ONLY\)/);
+    expect(r.out).toMatch(/done: promoted root \(ONLY=root\)/);
+    // promoted: root (NO_PUSH=1 in this fixture: promote moves the local main, which is what mainHeads() reads)
+    expect(git(clone("root"), "rev-parse", "refs/heads/main")).toBe(heads.root);
+    // untouched: every excluded role keeps its base main and its advanced integration, unpromoted and unmerged
+    for (const n of NAMES.filter((x) => x !== "root")) {
+      expect(git(clone(n), "rev-parse", "refs/heads/main")).toBe(BASE[n]);
+      expect(remoteRef(n, "refs/heads/integration")).toBe(heads[n]);
+    }
+    // no deploy of an excluded role; the stamp names only the batch's heads
+    expect(calls().filter((c) => c.startsWith("dev_push"))).toEqual([]);
+    expect(calls()).not.toContain("ship agenticAssistant");
+    const stamp = JSON.parse(fs.readFileSync(path.join(T, "batch", "stamp.json"), "utf8"));
+    expect(stamp.heads).toEqual([heads.root]);
+  });
+  test("ONLY names something that is not a role: refused before anything is deployed", () => {
+    const r = batch({ ONLY: "rooot", DRY_RUN: "1" });
+    expect(r.code).not.toBe(0); expect(r.out).toMatch(/ONLY: 'rooot' is not a role/);
+    expect(calls()).toEqual([]);
+  });
+
   test("a widget whose integration head has no .github/required-checks is refused at the CI step: no first main is created", () => {
     for (const n of NAMES) advance(n);
     advanceWidget();
