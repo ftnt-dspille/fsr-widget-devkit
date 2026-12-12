@@ -21,6 +21,10 @@
 # (.github/required-checks, which must exist) must be green, and the stamp names it. Promote runs after the five
 # roles. A widget repo with no main yet gets its first main from its integration head (creation through promote only).
 # With WIDGETS empty the batch is the five roles, exactly as before.
+#
+# ONLY=<role[,role]> (opt-in, default all roles) restricts the batch to the named roles plus the WIDGETS. A role not named is
+# never deployed, verified, stamped or promoted, its integration is not merged, bumped or pushed, and it is reported as
+# "not promoted ... (excluded by ONLY)" when it is changed. A named role that is unchanged is a no-op. Unknown names are refused.
 set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "batch-ship: $*" >&2; exit 2; }
@@ -36,6 +40,21 @@ SANITY="${FSR_LIVE_SANITY_DIR:-$HOME/.cache/fsr-live-sanity}"
 BATCH="${FSR_BATCH_DIR:-$HOME/.cache/fsr-batch}"
 DEFER="test (bundled framework)"   # the connector leg that needs framework main
 ROLES=(framework conn agenticAssistant agenticAssistantMonitor root)
+# ONLY: the roles this batch may touch (ROLES order). Unset or empty: all five, exactly as before.
+ONLY_CSV="$(echo "${ONLY:-}" | tr -d '[:space:]')"
+SEL=()
+if [[ -n "$ONLY_CSV" ]]; then
+    IFS=, read -ra _only <<< "$ONLY_CSV"
+    for o in "${_only[@]}"; do
+        [[ -n "$o" ]] || continue
+        [[ " ${ROLES[*]} " == *" $o "* ]] || die "ONLY: '$o' is not a role (one of: ${ROLES[*]})"
+    done
+    for r in "${ROLES[@]}"; do [[ ",$ONLY_CSV," == *",$r,"* ]] && SEL+=("$r"); done
+    (( ${#SEL[@]} )) || die "ONLY names no role"
+else
+    SEL=("${ROLES[@]}")
+fi
+is_sel() { [[ " ${SEL[*]} " == *" $1 "* ]]; }
 declare -A DIR=() NAME=() HEAD=()
 remote_of() { local r; r="$(git -C "$1" for-each-ref --format='%(upstream:remotename)' refs/heads/main 2>/dev/null)"; echo "${r:-origin}"; }
 name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; if [[ "$(basename "$c")" == .git ]]; then basename "$(dirname "$c")"; else basename "$c"; fi; }
@@ -61,7 +80,7 @@ ALL=("${ROLES[@]}" "${EXTRA[@]}")
 # Step 0: integration must contain main BEFORE anything is deployed (a merge changes the head the box has to run).
 # A clean merge of main into integration is done here, through the pre-push gates; only a real conflict stops.
 if [[ -z "${DRY_RUN:-}" ]]; then
-    for r in "${ROLES[@]}"; do
+    for r in "${SEL[@]}"; do
         d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
         rem="$(remote_of "$d")"
         fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
@@ -98,29 +117,35 @@ if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then
     AB="$(mktemp "${TMPDIR:-/tmp}/auto_bump.XXXXXX")"; trap 'rm -f "$AB"' EXIT
     git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/auto_bump.py" > "$AB" 2>/dev/null || die "scripts/auto_bump.py is not on main"
 else AB="$HERE/scripts/auto_bump.py"; fi
-FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump failed; nothing was deployed or promoted"
+AUTO_BUMP_ONLY="$ONLY_CSV" FSR_TOOL_HOME="$HERE" python3 "$AB" ${DRY_RUN:+--dry-run} || die "auto-bump failed; nothing was deployed or promoted"
 
 # The roles this batch changes: a role whose integration TREE equals its main is not in the batch (a clean merge of main
 # only changes history, never content). Its live sanity is not owed, its stamp is not needed, and it is not promoted.
 CHANGED=()
+LEFT_OUT=()
 for r in "${ROLES[@]}"; do
     d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
     rem="$(remote_of "$d")"
     fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
     if git -C "$d" diff --quiet "refs/remotes/$rem/main" "refs/remotes/$rem/integration"; then
-        say "$r: no change against main, not in this batch"
-    else CHANGED+=("$r"); fi
+        is_sel "$r" && say "$r: no change against main, not in this batch"
+    elif is_sel "$r"; then CHANGED+=("$r")
+    else LEFT_OUT+=("$r"); fi
 done
 CHANGED_CSV="$(IFS=,; echo "${CHANGED[*]}")"
 ALL=("${CHANGED[@]}" "${EXTRA[@]}")
 say "batch roles: ${CHANGED_CSV:-none}${EXTRA_CSV:+ + widgets $EXTRA_CSV}"
+if (( ${#LEFT_OUT[@]} )); then
+    left="$(printf '%s, ' "${LEFT_OUT[@]}")"
+    say "not promoted: ${left%, } (excluded by ONLY)"
+fi
 
 if [[ -z "${DRY_RUN:-}" ]]; then
     say "step 1: dev-ship the integration heads to $BOX"
     RUN_FROM_MAIN_QUIET=1 BATCH_EXTRA_WIDGETS="$EXTRA_CSV" BATCH_CHANGED_ROLES="$CHANGED_CSV" BATCH_WIDGETS_SRC="${WSRC:-}" $RFM dev_ship.sh || die "dev-ship failed or its live sanity did not pass; nothing was promoted"
 fi
 
-for r in "${ROLES[@]}"; do
+for r in "${SEL[@]}"; do
     d="$(bash "$HERE/scripts/repo_paths.sh" "$r")" || die "cannot resolve $r"
     rem="$(remote_of "$d")"
     fetch_retry "$d" "$rem" main integration || die "$r: could not fetch $rem main and integration"
@@ -180,5 +205,6 @@ for w in "${EXTRA[@]}"; do
     make -s -C "$HERE" promote REPO="${DIR[$w]}" BRANCH=integration \
         || die "promote stopped at $w. The repos before it are on main. Fix the cause and run make batch-ship again (it resumes: a repo already in main is skipped)"
 done
-if (( ${#EXTRA[@]} )); then say "done: integration is on main in all five repos and in: $EXTRA_CSV"
+if [[ -n "$ONLY_CSV" ]]; then say "done: promoted ${CHANGED_CSV:-none}${EXTRA_CSV:+ + widgets $EXTRA_CSV} (ONLY=$ONLY_CSV)"
+elif (( ${#EXTRA[@]} )); then say "done: integration is on main in all five repos and in: $EXTRA_CSV"
 else say "done: integration is on main in all five repos"; fi

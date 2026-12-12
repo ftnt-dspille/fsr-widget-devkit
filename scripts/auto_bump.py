@@ -231,7 +231,10 @@ def main() -> int:
             print("auto-bump: --widget needs --widget-dir", file=sys.stderr); return 2
         return widget_mode(args.widget, Path(args.widget_dir), args.box_version, args.dry_run)
     fw = repo_path("framework")
+    only = {x.strip() for x in os.environ.get("AUTO_BUMP_ONLY", "").split(",") if x.strip()}   # batch ONLY=: others untouched
     for role in ("conn", "agenticAssistant", "agenticAssistantMonitor"):
+        if only and role not in only:
+            continue
         d = repo_path(role)
         rem = remote_of(d)
         sub = CONN_SUB if role == "conn" else WIDGET_SUB
