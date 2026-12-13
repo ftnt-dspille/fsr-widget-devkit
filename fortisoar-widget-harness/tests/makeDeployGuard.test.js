@@ -15,9 +15,11 @@ const SPAWN_TIMEOUT_MS = Number(process.env.MAKE_SPAWN_TIMEOUT_MS) || 60000;
 const REPO = path.resolve(__dirname, "..", "..");
 // The GitHub/PyPI release path -- the user's to run. Box-only dev deploys
 // (dev-ship, batch-ship) are agent-allowed and are asserted separately below.
-const PROTECTED = ["release", "ship-verify"];
+const PROTECTED = ["release"];
 // Box deploys that publish nothing: the agent's (owner: only publishing a release is off limits).
-const AGENT_DEPLOYS = ["dev-ship", "batch-ship"];
+// ship-verify is one: lint, unit, e2e, deploy to BOX=<experimental> via ship.sh, live sweep. It makes
+// no GitHub release, so it must not carry the release gate.
+const AGENT_DEPLOYS = ["dev-ship", "batch-ship", "ship-verify"];
 // Every target that drives a jest or Playwright run. Keep in step with the
 // "Effect-level guards" block at the top of the Makefile.
 const RUNNERS = [
