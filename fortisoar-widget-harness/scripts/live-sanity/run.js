@@ -34,8 +34,9 @@ async function main() {
   loadEnvFile(process.env.LIVE_SANITY_ENV_FILE);
   const t0 = Date.now();
   const box = process.env.LIVE_SANITY_BOX || "(unnamed box)";
-  const widgets = (process.env.WIDGETS || "").split(",").map((s) => s.trim()).filter(Boolean);
-  const selected = selectChecks(REGISTRY, widgets);
+  const { widgets, explicitNone, scope } = resolveScope(process.env.WIDGETS);
+  // An explicit none scopes to no widget; an unset scope keeps the default full run.
+  const selected = selectChecks(REGISTRY, explicitNone ? scope : widgets);
   console.log(`▶ live sanity on ${box}: ${selected.map((c) => c.name).join(", ")}`);
 
   const results = [];
@@ -44,7 +45,7 @@ async function main() {
     console.log(`  ${r.status.padEnd(4)} ${name} ${r.detail || ""}`);
   };
   // Out-of-scope checks are named, never run and never a silent pass (see checks.js outOfScopeChecks).
-  for (const c of outOfScopeChecks(REGISTRY, widgets)) record(c.name, { status: "OUT", detail: c.reason });
+  for (const c of outOfScopeChecks(REGISTRY, explicitNone ? scope : widgets)) record(c.name, { status: "OUT", detail: c.reason });
 
   // --- box_login: everything else needs it --------------------------------
   let soar;
@@ -90,7 +91,7 @@ async function main() {
   let browserP = null, browser = null;
   const ctx = {
     soar, base, COMPOSER, harness: HARNESS,
-    widgets: widgets.length ? widgets : [ASSISTANT, MONITOR],
+    widgets: explicitNone ? [] : (widgets.length ? widgets : [ASSISTANT, MONITOR]),
     widgetsSrc: process.env.WIDGETS_SRC || path.resolve(HARNESS, "..", "widgets-src"),
     connRepo: process.env.CONN_REPO,
     // The connector's pyfsr python; a connector worktree has no .venv of its own,

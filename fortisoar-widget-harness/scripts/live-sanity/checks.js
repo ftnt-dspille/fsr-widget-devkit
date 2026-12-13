@@ -111,7 +111,9 @@ const REGISTRY = [
   {
     name: "widget_versions", lane: "ui",
     run: async (ctx) => {
-      const res = await ctx.soar.get("/api/3/widgets?$limit=500");
+      // No widget in this run's scope (WIDGETS=none): nothing to compare, so it is OUT, not a pass.
+      if (!ctx.widgets || !ctx.widgets.length) return { status: "OUT", detail: "no widget in this run's scope" };
+      const res =await ctx.soar.get("/api/3/widgets?$limit=500");
       const list = (res && (res["hydra:member"] || res)) || [];
       const bad = [], ok = [], ahead = [];
       for (const w of ctx.widgets) {
@@ -226,6 +228,16 @@ function makeHasTarget(t) {
   try { return new RegExp(`^${t}:`, "m").test(fs.readFileSync(mk, "utf8")); } catch (_) { return false; }
 }
 
+// The WIDGETS scope of a run. Unset, empty or whitespace: the default full scope (every check).
+// A lone "none": dev-ship's sentinel for a batch with no widget in it (ONLY=root). It is an
+// explicit EMPTY widget scope: box-level checks run, widget-scoped checks are OUT. It is never a
+// widget called "none".
+function resolveScope(raw) {
+  const names = String(raw == null ? "" : raw).split(",").map((s) => s.trim()).filter(Boolean);
+  if (names.length === 1 && names[0] === "none") return { widgets: [], explicitNone: true, scope: ["none"] };
+  return { widgets: names, explicitNone: false, scope: names };
+}
+
 // Pure: which registry entries run for this scope. No widgets = everything.
 // An entry whose available() is false is not in this checkout yet: not selected.
 function selectChecks(registry, widgets) {
@@ -245,4 +257,4 @@ function outOfScopeChecks(registry, widgets) {
     .map((c) => ({ ...c, reason: `out of scope: no ${c.widgets.join(" or ")} in this run (scope ${widgets.join(",")})` }));
 }
 
-module.exports = { REGISTRY, selectChecks, outOfScopeChecks, ASSISTANT, MONITOR, sh, boxPolicy, boxTimeoutMs };
+module.exports = { REGISTRY, resolveScope, selectChecks, outOfScopeChecks, ASSISTANT, MONITOR, sh, boxPolicy, boxTimeoutMs };
