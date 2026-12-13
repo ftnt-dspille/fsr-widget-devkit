@@ -12,7 +12,7 @@
 // login reports the UI checks as NOT RUN (PARTIAL), it never opens a window.
 
 const path = require("path");
-const { REGISTRY, selectChecks, outOfScopeChecks, ASSISTANT, MONITOR } = require("./checks");
+const { REGISTRY, resolveScope, selectChecks, outOfScopeChecks, ASSISTANT, MONITOR } = require("./checks");
 const { computeVerdict, formatReport } = require("./verdict");
 const { writeStamps, stampDir } = require("./stamp");
 

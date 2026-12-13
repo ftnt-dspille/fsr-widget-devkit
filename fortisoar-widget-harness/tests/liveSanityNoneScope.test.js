@@ -67,6 +67,19 @@ describe("explicit empty widget scope (WIDGETS=none)", () => {
   });
 });
 
+describe("run.js wires the scope through (it is not only unit-tested)", () => {
+  // run.js is not loadable without a box (it runs main on require), so check its import statically.
+  const fs = require("fs");
+  const path = require("path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "scripts", "live-sanity", "run.js"), "utf8");
+  test.each(["resolveScope", "selectChecks", "outOfScopeChecks"])("%s is imported from checks wherever it is used", (fn) => {
+    if (!new RegExp(`\\b${fn}\\(`).test(src)) return;
+    const imp = src.match(/const \{([^}]*)\} = require\("\.\/checks"\)/);
+    expect(imp).not.toBeNull();
+    expect(imp[1].split(",").map((s) => s.trim())).toContain(fn);
+  });
+});
+
 describe("the default full scope is unchanged", () => {
   test("an empty scope selects every live check, widget-scoped ones included", () => {
     const names = selectChecks(REGISTRY, resolveScope("").scope).map((c) => c.name);
