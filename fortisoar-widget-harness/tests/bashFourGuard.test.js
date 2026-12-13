@@ -50,6 +50,15 @@ describe("the shared helper", () => {
   });
 });
 
+describe("wrappers that run a script from a temp copy hand it the helper", () => {
+  // A script run from a temp copy has BASH_SOURCE in /tmp, so its scripts/ neighbour is not there.
+  // Each such wrapper must export RB4_HELPER (the helper from the same commit). Found by promote:
+  // promote_main.sh ran hooks_central.sh from a temp copy and failed to find require_bash4.sh.
+  test.each(["run_from_main.sh", "promote_main.sh"])("%s exports RB4_HELPER", (f) => {
+    expect(fs.readFileSync(path.join(SCRIPTS, f), "utf8")).toMatch(/RB4_HELPER=/);
+  });
+});
+
 describe("the entry points", () => {
   test("the scan finds the known bash-4 scripts (so the per-script tests cannot pass on an empty list)", () => {
     for (const f of ["dev_ship.sh", "box_record.sh", "check.sh", "batch_ship.sh", "integrate.sh", "agent_tree.sh", "stable.sh", "soar-add-theme.sh"]) {

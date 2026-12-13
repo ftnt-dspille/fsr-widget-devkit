@@ -24,7 +24,10 @@ git -C "$here" fetch -q "$remote" main 2>/dev/null || true
 sha="$(git -C "$here" rev-parse "refs/remotes/$remote/main")"
 if git -C "$here" cat-file -e "$sha:scripts/hooks_central.sh" 2>/dev/null; then
   tmp="$(mktemp "${TMPDIR:-/tmp}/promote.XXXXXX")"
-  trap 'rm -f "$tmp"' EXIT
+  # hooks_central.sh sources the bash-4 helper from the same main commit (as run_from_main.sh does).
+  rb4="$(mktemp "${TMPDIR:-/tmp}/promote.rb4.XXXXXX")"
+  trap 'rm -f "$tmp" "$rb4"' EXIT
   git -C "$here" show "$sha:scripts/hooks_central.sh" > "$tmp"
-  FSR_ROOT_DIR="$here" bash "$tmp" install || echo "promote: WARNING the hooks refresh failed; run: bash scripts/hooks_central.sh install" >&2
+  git -C "$here" show "$sha:scripts/require_bash4.sh" > "$rb4" 2>/dev/null || : > "$rb4"
+  FSR_ROOT_DIR="$here" RB4_HELPER="$rb4" bash "$tmp" install || echo "promote: WARNING the hooks refresh failed; run: bash scripts/hooks_central.sh install" >&2
 fi
