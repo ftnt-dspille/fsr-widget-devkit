@@ -23,6 +23,7 @@
 # Repos (default): the root main checkout, every widgets-src/* repo, the
 # framework and the connector (scripts/repo_paths.sh).
 set -euo pipefail
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 
 # FSR_ROOT_DIR: the root repo when this script runs from a copy (promote runs
 # root main's copy from a temp file).

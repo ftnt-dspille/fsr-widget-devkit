@@ -10,6 +10,7 @@
 # the fix: merge origin/integration into your branch, resolve it there, re-run. Nothing is forced.
 # Run `make check` first: integrate does not test. `make dev-ship BOX=<alias>` then puts integration on a box.
 set -uo pipefail
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "integrate: $*" >&2; exit 2; }
 say() { echo "integrate: $*"; }

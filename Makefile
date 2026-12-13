@@ -34,6 +34,8 @@ INTROSPECT_PORT := 14403
 # 1. Publishing a release (a GitHub tag, which fires the release and PyPI workflows) is the user's.
 #    Every box deploy (dev-ship, batch-ship, stable) is the agent's. The release target depends on
 #    deploy-guard, which runs before any prerequisite (harness-build included). A human overrides with CONFIRM_DEPLOY=1.
+#    ship-verify is NOT guarded: it pushes a widget to an experimental BOX= over REST (ship.sh) and never
+#    publishes a GitHub release, so it is the agent's, like dev-ship. Only release (tag + gh release) is gated.
 define require_human
 if [ -n "$$CLAUDECODE" ] && [ "$$CONFIRM_DEPLOY" != 1 ]; then echo "$(1): publishing a release is the user's to run; a human can override with CONFIRM_DEPLOY=1" >&2; exit 2; fi
 endef
@@ -275,7 +277,7 @@ RFM := bash $(CURDIR)/scripts/run_from_main.sh
 SHIP_SH := fortisoar-widget-harness/scripts/ship.sh
 RELEASE_SH := fortisoar-widget-harness/scripts/release.sh
 
-ship-verify: deploy-guard harness-build ## CANONICAL ship path: lint→typecheck→unit→e2e(mock)→deploy→live-sweep for one widget (WIDGET=, BUMP=patch)
+ship-verify: harness-build ## CANONICAL box path, agent-allowed: lint→typecheck→unit→e2e(mock)→deploy→live-sweep for one widget on BOX=<experimental> (WIDGET=, BUMP=patch). No GitHub release: that is make release (user-gated)
 	$(require_push_box)
 	@if [ -z "$(WIDGET)" ]; then echo "Usage: make ship-verify WIDGET=<name> BOX=<alias> [BUMP=patch]"; exit 2; fi
 	@echo "▶ 0/6 harness (fresh server on $(DEV_PORT), aimed at BOX=$(RESOLVED_BOX))"; \
@@ -314,7 +316,7 @@ release-check: ## BATCH GATE before make stable: the full connector suite (conta
 stable: ## THE stable-box path (BOX=<alias>, required): build the promoted mains and install them through the Import Wizard (REST: no ssh, no PyPI). Prints EVERY blocker with its one command. ARGS=--build-only | --force
 	@BOX='$(BOX)' ARGS='$(ARGS)' $(RFM) stable.sh
 
-release: deploy-guard harness-build ## GitHub release for one widget: bump info.json -> commit -> push main -> tag v<new> (the tag fires the widget's release.yml). WIDGET=, BUMP=patch
+release: deploy-guard harness-build ## GitHub release for one widget (USER-GATED: refused under an agent unless CONFIRM_DEPLOY=1): bump info.json -> commit -> push main -> tag v<new> (the tag fires the widget's release.yml). WIDGET=, BUMP=patch. The box-only half is make ship-verify
 	@if [ -z "$(WIDGET)" ]; then echo "Usage: make release WIDGET=<name> [BUMP=patch]"; exit 2; fi
 	cd $(HARNESS) && WIDGETS_SRC=$(WIDGETS_SRC) $(RFM) $(RELEASE_SH) $(WIDGET) $(BUMP)
 

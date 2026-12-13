@@ -15,9 +15,11 @@ const SPAWN_TIMEOUT_MS = Number(process.env.MAKE_SPAWN_TIMEOUT_MS) || 60000;
 const REPO = path.resolve(__dirname, "..", "..");
 // The GitHub/PyPI release path -- the user's to run. Box-only dev deploys
 // (dev-ship, batch-ship) are agent-allowed and are asserted separately below.
-const PROTECTED = ["release", "ship-verify"];
+const PROTECTED = ["release"];
 // Box deploys that publish nothing: the agent's (owner: only publishing a release is off limits).
-const AGENT_DEPLOYS = ["dev-ship", "batch-ship"];
+// ship-verify is one: lint, unit, e2e, deploy to BOX=<experimental> via ship.sh, live sweep. It makes
+// no GitHub release, so it must not carry the release gate.
+const AGENT_DEPLOYS = ["dev-ship", "batch-ship", "ship-verify"];
 // Every target that drives a jest or Playwright run. Keep in step with the
 // "Effect-level guards" block at the top of the Makefile.
 const RUNNERS = [
@@ -85,16 +87,24 @@ describe("runner marks and unguarded targets", () => {
     for (const t of RUNNERS) expect(marked).toContain(t);
   });
 
-  test("ship.sh accepts the box-only markers and refuses a bare agent push", () => {
+  test("ship.sh is a box-only deploy: no guard in the script, so an agent may run it", () => {
+    // Intended (commit e221931, TESTING.md "Script headers", widget.ts requireHuman(..., boxOnly)):
+    // ship.sh only pushes a widget to a lab box over REST, nothing permanent. The release
+    // path (release.sh, widget ship) is what stays refused, and that is asserted below.
     const sh = fs.readFileSync(
       path.join(REPO, "fortisoar-widget-harness", "scripts", "ship.sh"), "utf8");
     expect(sh).not.toMatch(/VIA_LOOP/);   // make loop is gone
-    expect(sh).toMatch(/VIA_WIDGET_PUSH/);
-    // The guard still bites a CLAUDECODE invocation carrying neither marker.
     const r = spawnSync("bash", [path.join(REPO, "fortisoar-widget-harness", "scripts", "ship.sh"),
                                   "--bogus-flag"],
       { cwd: REPO, env: { ...process.env, CLAUDECODE: "1", VIA_WIDGET_PUSH: "",
                           CONFIRM_DEPLOY: "" }, encoding: "utf8", timeout: Math.max(20000, SPAWN_TIMEOUT_MS / 3) });
+    expect(`${r.stdout || ""}${r.stderr || ""}`).not.toMatch(GUARD_MSG);
+    expect(`${r.stdout || ""}${r.stderr || ""}`).toMatch(/unknown flag/);
+  });
+
+  test("release.sh still refuses a bare agent run (the release path stays the user's)", () => {
+    const r = spawnSync("bash", [path.join(REPO, "fortisoar-widget-harness", "scripts", "release.sh"), "noSuchWidget"],
+      { cwd: REPO, env: { ...process.env, CLAUDECODE: "1", CONFIRM_DEPLOY: "" }, encoding: "utf8", timeout: Math.max(20000, SPAWN_TIMEOUT_MS / 3) });
     expect(r.status).toBe(2);
     expect(`${r.stdout || ""}${r.stderr || ""}`).toMatch(/the user's to run; a human can override with CONFIRM_DEPLOY=1/);
   });

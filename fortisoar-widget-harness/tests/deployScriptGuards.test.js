@@ -23,10 +23,10 @@ function run(cmd, args, { env = {}, cwd = REPO } = {}) {
 }
 
 // [label, command, args, extra env] -- each is harmless if its guard is absent.
+// ship.sh is NOT here: it is a box-only push, agent-allowed (see the VIA_WIDGET_PUSH block below).
 const REFUSED = [
-  ["ship.sh", "bash", [path.join(HARNESS, "scripts/ship.sh"), "--bogus-flag"], {}],
   ["release.sh", "bash", [path.join(HARNESS, "scripts/release.sh"), "noSuchWidget"], {}],
-  ["widget.js push", "node", [path.join(HARNESS, "scripts/widget.js"), "push", "noSuchWidget"], {}],
+  // widget.js push is a box-only push too (requireHuman(..., boxOnly)): not refused, see the VIA_WIDGET_PUSH block.
   ["widget.js ship", "node", [path.join(HARNESS, "scripts/widget.js"), "ship", "noSuchWidget"], {}],
 ];
 
@@ -53,15 +53,24 @@ describe.each(AGENT_ALLOWED)("%s is not refused under CLAUDECODE (a box deploy, 
   });
 });
 
-describe("the retired make loop marker no longer opens the deploy guard", () => {
-  // `make loop` (and its VIA_LOOP marker) was removed; only make widget-push and make dev-ship
-  // (VIA_WIDGET_PUSH) are box-only callers. A stray VIA_LOOP=1 must not skip the guard.
-  test("ship.sh under CLAUDECODE with only VIA_LOOP=1 is refused", () => {
-    const r = run("bash", [path.join(HARNESS, "scripts/ship.sh"), "--bogus-flag"], {
+describe("the retired make loop marker opens nothing", () => {
+  // `make loop` (and its VIA_LOOP marker) was removed. A stray VIA_LOOP=1 must not open the release guard.
+  test("release.sh under CLAUDECODE with only VIA_LOOP=1 is still refused", () => {
+    const r = run("bash", [path.join(HARNESS, "scripts/release.sh"), "noSuchWidget"], {
       env: { CLAUDECODE: "1", VIA_LOOP: "1" },
     });
     expect(r.out).toMatch(GUARD_MSG);
     expect(r.code).toBe(2);
+  });
+});
+
+describe("ship.sh is a box-only push and is not refused under CLAUDECODE", () => {
+  test("ship.sh under CLAUDECODE with no marker gets past the guard (agents may push to a box)", () => {
+    const r = run("bash", [path.join(HARNESS, "scripts/ship.sh"), "--bogus-flag"], {
+      env: { CLAUDECODE: "1" },
+    });
+    expect(r.out).not.toMatch(GUARD_MSG);
+    expect(r.out).toMatch(/unknown flag/);
   });
 });
 

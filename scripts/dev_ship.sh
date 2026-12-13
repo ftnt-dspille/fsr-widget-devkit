@@ -22,10 +22,7 @@
 # root's widgets-src) to the same integration tree: their integration heads are fetched, additive-checked, deployed
 # with ship.sh, recorded and stamped by live sanity like the widgets above. Unset, nothing changes.
 # DEV_SHIP_SKIP_DEPLOY=1 (test hook) stops after the checks and the state read. Exit: 0 VERIFIED or PARTIAL.
-if (( ${BASH_VERSINFO[0]:-0} < 4 )); then
-    echo "dev-ship: needs bash 4+, but the bash on PATH is ${BASH_VERSION} ($(command -v bash)). Put a newer bash first on PATH (brew install bash; Homebrew's bin before /bin)." >&2
-    exit 2
-fi
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 set -uo pipefail
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "dev-ship: $*" >&2; exit 2; }

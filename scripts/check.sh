@@ -14,6 +14,7 @@
 # is not a pass: the summary lists every NOT RUN and the exit code is 1 on any failure.
 # Slow, model-bound checks are separate commands: make local-chat, make test-e2e-spec.
 set -uo pipefail
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 MAKE="${CHECK_MAKE:-make}"
 FAILED=(); NOT_RUN=()

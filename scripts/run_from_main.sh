@@ -31,7 +31,10 @@ git -C "$here" fetch -q "$remote" main 2>/dev/null \
   || echo "$name: could not fetch $remote main; using the last fetched copy" >&2
 sha="$(git -C "$here" rev-parse "refs/remotes/$remote/main")"
 tmp="$(mktemp "${TMPDIR:-/tmp}/run_from_main.XXXXXX")"
-trap 'rm -f "$tmp"' EXIT
+# The bash-4 guard helper comes from the same main commit (scripts/require_bash4.sh, sourced by the script).
+rb4="$(mktemp "${TMPDIR:-/tmp}/run_from_main.rb4.XXXXXX")"
+trap 'rm -f "$tmp" "$rb4"' EXIT
 git -C "$here" show "$sha:$rel" > "$tmp"
+git -C "$here" show "$sha:scripts/require_bash4.sh" > "$rb4" 2>/dev/null || : > "$rb4"
 [ -n "${RUN_FROM_MAIN_QUIET:-}" ] || echo "$name: from $remote/main ${sha:0:9}" >&2
-FSR_TOOL_HOME="$here" RUN_FROM_MAIN_SHA="$sha" bash "$tmp" "$@"
+FSR_TOOL_HOME="$here" RUN_FROM_MAIN_SHA="$sha" RB4_HELPER="$rb4" bash "$tmp" "$@"
