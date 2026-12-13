@@ -8,6 +8,12 @@ const os = require("os");
 const path = require("path");
 const { spawnSync, execFileSync } = require("child_process");
 
+// Shared body of the devLoop suite, split into four shards (devLoop.integrate / devship / batch / batchWidgets
+// .test.js) so jest runs them in parallel workers. defineDevLoop(groups) registers the describe blocks of those
+// groups; each shard builds its own fixture world in its beforeAll. Not a test file itself. The body is left at
+// its original indentation so the split reads as a move, not a rewrite.
+module.exports = function defineDevLoop(groups) {
+const want = (g) => groups.includes(g);
 const ROOT = path.resolve(__dirname, "..", "..");
 const NAMES = ["framework", "connector", "root", "agenticAssistant", "agenticAssistantMonitor"];
 let T, GITENV, BASE = {}, TREE, TREEW;
@@ -119,7 +125,7 @@ beforeEach(() => {
   git(path.join(TREEW, "root", "widgets-src", WREPO), "update-ref", "refs/heads/main", BASE[WREPO]);
 });
 
-describe("make integrate", () => {
+if (want("integrate")) describe("make integrate", () => {
   let feat;
   beforeEach(() => {   // a feature branch off main in a throwaway clone of connector
     feat = path.join(T, "feat"); fs.rmSync(feat, { recursive: true, force: true });
@@ -168,7 +174,7 @@ describe("make integrate", () => {
   });
 });
 
-describe("make dev-ship", () => {
+if (want("devship")) describe("make dev-ship", () => {
   const ship = (extra = {}) => run("dev_ship.sh", [], { BOX: "box1", ...extra });
   const lockGone = () => expect(fs.existsSync(path.join(T, "ds", "box1.lock"))).toBe(false);
 
@@ -291,7 +297,7 @@ describe("make dev-ship", () => {
   });
 });
 
-describe("make dev-ship WIDGETS=<name>: one widget from any widgets-src repo, nothing else fetched or deployed", () => {
+if (want("devship")) describe("make dev-ship WIDGETS=<name>: one widget from any widgets-src repo, nothing else fetched or deployed", () => {
   const wship = (extra = {}) => run("dev_ship.sh", [], { BOX: "box1", WIDGETS: WREPO, AGENT_TREE: TREEW, DEV_SHIP_WIDGET_TREE: "devship-widgets", ...extra });
   const wroot = () => path.join(TREEW, "root", "widgets-src", WREPO);
   const rint = (ref = "refs/heads/integration") => rgitW(ref);
@@ -361,7 +367,7 @@ describe("make dev-ship WIDGETS=<name>: one widget from any widgets-src repo, no
 
 // The one fact the Makefile cannot give: dev-ship is bash 4+ code. Run by macOS /bin/bash (3.2) it must say so, not die
 // in `source <(...)` with "command not found". Needs a bash 3 to exist (macOS); a machine whose /bin/bash is 4+ NOT RUN here.
-describe("make dev-ship runs under bash 4+ only", () => {
+if (want("integrate")) describe("make dev-ship runs under bash 4+ only", () => {
   const old = fs.existsSync("/bin/bash") && Number(execFileSync("/bin/bash", ["-c", "echo ${BASH_VERSINFO[0]}"], { encoding: "utf8" }).trim()) < 4;
   (old ? test : test.skip)("/bin/bash 3 stops dev_ship.sh with the PATH hint, before loading anything", () => {
     const r = spawnSync("/bin/bash", [path.join(ROOT, "scripts", "dev_ship.sh")], { cwd: ROOT, env: env({ BOX: "box1" }), encoding: "utf8", timeout: 60000 });
@@ -373,7 +379,7 @@ describe("make dev-ship runs under bash 4+ only", () => {
   });
 });
 
-describe("make batch-ship", () => {
+if (want("batch")) describe("make batch-ship", () => {
   const batch = (extra = {}) => run("batch_ship.sh", [], { BOX: "box1", ...extra });
   const mainHeads = () => NAMES.map((n) => git(clone(n), "rev-parse", "refs/heads/main"));
 
@@ -425,7 +431,7 @@ describe("make batch-ship", () => {
   });
 });
 
-describe("make batch-ship WIDGETS=", () => {
+if (want("batchWidgets")) describe("make batch-ship WIDGETS=", () => {
   const batch = (extra = {}) => run("batch_ship.sh", [], { BOX: "box1", BATCH_WIDGETS_SRC: WSRC(), ...extra });
   beforeEach(() => {   // the widget repo: integration back to its base, no main anywhere, no local main
     execFileSync("git", ["--git-dir", wremote(), "update-ref", "refs/heads/integration", WBASE], { env: GITENV });
@@ -558,7 +564,7 @@ describe("make batch-ship WIDGETS=", () => {
   });
 });
 
-describe("make check and bump.sh", () => {
+if (want("integrate")) describe("make check and bump.sh", () => {
   let repo, home;
   const check = (extra = {}) => run("check.sh", [], { AGENT_TREE: "", FSR_TOOL_HOME: home, CHECK_MAKE: path.join(T, "bin", "fakemake"), ...extra }, repo);
   beforeEach(() => {
@@ -633,3 +639,4 @@ describe("make check and bump.sh", () => {
     expect(run("bump.sh", [c, "huge"]).code).toBe(2);
   });
 });
+};

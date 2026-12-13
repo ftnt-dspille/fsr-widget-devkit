@@ -254,15 +254,19 @@ mid-flight (exit 137, or a wall of `net::ERR_CONNECTION_REFUSED`).
 server reuse for a watch session. A spec builds URLs from `baseURL` or
 `process.env.E2E_BASE_PORT`, never a literal port.
 
-### Fresh worktrees need two local links
+### Fresh worktrees need setup
 
-`make test-unit` finds widgets through `fortisoar-widget-harness/widgets-src`,
-a symlink to the repo-root `widgets-src/` (gitignored, so a new worktree has
-none). Create it once with `ln -s ../widgets-src fortisoar-widget-harness/widgets-src`;
-without it jest reports "no test project" for the widget. The app shell
-(`fsr_src/app_min`, `fsr_src/templates.min.*.js`) is also gitignored: copy those
-artifacts from a checkout that has them to skip `make assets`, which needs a box
-login. Copy only those artifacts, never the harness `.env`.
+A new `git worktree` has no `fortisoar-widget-harness/node_modules` (gitignored, so git never copies it).
+Run **`make worktree-setup`** in it once: it links the primary checkout's install (an absolute symlink, used
+only when the two `pnpm-lock.yaml` files are identical; otherwise it runs `pnpm install --frozen-lockfile`).
+The link is ignored by the harness `.gitignore`, so `git status` stays clean. `make doctor` (and
+`make worktree-setup CHECK=1`) says NOT RUNNABLE until it is done. In the primary checkout it is a no-op.
+
+Two things are still per-checkout: `make test-unit` finds widgets through `fortisoar-widget-harness/widgets-src`,
+a symlink to the repo-root `widgets-src/`, so a widget's tests need `ln -s ../widgets-src fortisoar-widget-harness/widgets-src`
+in the worktree (without it jest reports "no test project" for the widget). The app shell
+(`fsr_src/app_min`, `fsr_src/templates.min.*.js`) is gitignored too: copy those artifacts from a checkout that
+has them to skip `make assets`, which needs a box login. Copy only those artifacts, never the harness `.env`.
 
 ### E2e needs the SOAR app shell
 

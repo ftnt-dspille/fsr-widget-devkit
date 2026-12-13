@@ -1,5 +1,7 @@
 # Node
 node_modules/
+# A worktree's install is a symlink (scripts/worktree_setup.sh); the trailing-slash form above does not match a link.
+node_modules
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

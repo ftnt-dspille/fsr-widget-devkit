@@ -19,6 +19,18 @@ name_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-com
 if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/fetch_retry.sh") || die "could not load fetch_retry.sh from main"
 else . "$HERE/scripts/fetch_retry.sh"; fi
 fetch() { fetch_retry "$@" 2>/dev/null; }
+
+# A checkout with uncommitted TRACKED changes is refused: integrate merges commits, so those files would be left
+# out. The refusal names the files and the route that works when they are not yours: integrate from a worktree
+# of your branch. That worktree's check reads only its own files, so an unrelated dirty checkout never blocks it.
+dirty_refusal() {  # dirty_refusal <repo dir> <name> <branch>
+    local d="$1" name="$2" br="$3" files n shown
+    files="$(git -C "$d" status --porcelain --untracked-files=no | awk '{print $NF}')"
+    n="$(printf '%s\n' "$files" | grep -c .)"
+    shown="$(printf '%s\n' "$files" | head -8 | tr '\n' ' ' | sed 's/ $//')"
+    (( n > 8 )) && shown+=" ..."
+    die "$name has uncommitted changes to tracked files ($n: $shown). integrate merges commits only, so these would be left out: commit the ones you mean to ship and re-run. Not yours (another session's work in this checkout)? Run make integrate from your own worktree of $br instead: git -C <repo> worktree add <dir> $br, then make integrate there."
+}
 if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/integration_sync.sh") || die "could not load integration_sync.sh from main"
 else . "$HERE/scripts/integration_sync.sh"; fi
 
@@ -28,7 +40,7 @@ integrate_one() {  # integrate_one <repo dir>
     name="$(name_of "$d")"; br="$(git -C "$d" symbolic-ref --quiet --short HEAD || true)"
     [[ -n "$br" ]] || die "$name is on a detached HEAD: make a branch (git switch -c <branch>) and commit"
     case "$br" in main|integration) die "$name is on $br: integrate a feature branch" ;; esac
-    [[ -z "$(git -C "$d" status --porcelain --untracked-files=no)" ]] || die "$name has uncommitted changes to tracked files: commit them (integrate merges a commit)"
+    [[ -z "$(git -C "$d" status --porcelain --untracked-files=no)" ]] || dirty_refusal "$d" "$name" "$br"
     rem="$(remote_of "$d")"; head="$(git -C "$d" rev-parse HEAD)"
     # A repo whose remote has no main yet (a widget repo before its first promote): its integration starts at the
     # branch head, and merges with main are skipped until main exists. Its first main comes from promote.
