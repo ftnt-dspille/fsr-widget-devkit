@@ -256,17 +256,18 @@ server reuse for a watch session. A spec builds URLs from `baseURL` or
 
 ### Fresh worktrees need setup
 
-A new `git worktree` has no `fortisoar-widget-harness/node_modules` (gitignored, so git never copies it).
-Run **`make worktree-setup`** in it once: it links the primary checkout's install (an absolute symlink, used
-only when the two `pnpm-lock.yaml` files are identical; otherwise it runs `pnpm install --frozen-lockfile`).
-The link is ignored by the harness `.gitignore`, so `git status` stays clean. `make doctor` (and
-`make worktree-setup CHECK=1`) says NOT RUNNABLE until it is done. In the primary checkout it is a no-op.
+Run **`make worktree-setup`** once in a new `git worktree`. It does what git does not copy:
 
-Two things are still per-checkout: `make test-unit` finds widgets through `fortisoar-widget-harness/widgets-src`,
-a symlink to the repo-root `widgets-src/`, so a widget's tests need `ln -s ../widgets-src fortisoar-widget-harness/widgets-src`
-in the worktree (without it jest reports "no test project" for the widget). The app shell
-(`fsr_src/app_min`, `fsr_src/templates.min.*.js`) is gitignored too: copy those artifacts from a checkout that
-has them to skip `make assets`, which needs a box login. Copy only those artifacts, never the harness `.env`.
+- `fortisoar-widget-harness/node_modules` (gitignored): an absolute symlink to the primary checkout's install when the
+  two `pnpm-lock.yaml` files are identical, else `pnpm install --frozen-lockfile`. The harness `.gitignore` has a bare
+  `node_modules` line, so the link stays out of `git status`.
+- The primary's ignored shared entries under `fsr_src/` (the FortiSOAR app shell, the `templates.min.*` and fixture
+  extracts), linked by the same code `agent_tree.sh` uses (`scripts/shared_links.sh`). Tracked files stay the worktree's own.
+
+Nothing else is needed for widget tests: `make` exports `WIDGETS_SRC` from the primary checkout when the worktree's
+`widgets-src/` holds no widget, so no `widgets-src` symlink is made or required. `make doctor` (and
+`make worktree-setup CHECK=1`) says NOT RUNNABLE until the node_modules link exists. In the primary checkout the
+target is a no-op. Never copy the harness `.env` into a worktree.
 
 ### E2e needs the SOAR app shell
 

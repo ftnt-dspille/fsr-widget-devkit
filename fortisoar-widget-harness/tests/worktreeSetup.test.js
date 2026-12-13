@@ -32,8 +32,12 @@ beforeEach(() => {
   put(PRIMARY, "fortisoar-widget-harness/.gitignore", fs.readFileSync(path.join(ROOT, "fortisoar-widget-harness", ".gitignore"), "utf8"));
   put(PRIMARY, "fortisoar-widget-harness/pnpm-lock.yaml", "lockfileVersion: 1\n");
   put(PRIMARY, "README.md", "x\n");
+  // fsr_src/ is partly tracked; its app shell is ignored by the repo's root .gitignore (the real one has the rule too)
+  put(PRIMARY, ".gitignore", "fsr_src/app.unmin.js\n");
+  put(PRIMARY, "fsr_src/index.js", "// tracked\n");
   git(PRIMARY, "add", "-A"); git(PRIMARY, "commit", "-qm", "base");
   put(PRIMARY, "fortisoar-widget-harness/node_modules/jest/index.js", "module.exports = {};\n");   // the primary's install (ignored)
+  put(PRIMARY, "fsr_src/app.unmin.js", "/* app shell */\n");                                       // the primary's ignored app shell
   WT = path.join(T, "wt");
   git(PRIMARY, "worktree", "add", "-q", "-b", "feat/w", WT, "main");
 });
@@ -67,6 +71,18 @@ describe("make worktree-setup", () => {
     expect(r.code).toBe(0);
     expect(fs.readFileSync(path.join(T, "pnpm.calls"), "utf8")).toMatch(/pnpm install --frozen-lockfile/);
     expect(fs.lstatSync(path.join(WT, "fortisoar-widget-harness", "node_modules")).isSymbolicLink()).toBe(false);
+  });
+
+  test("the primary's ignored fsr_src entries are linked into the worktree, so the fsr_src doctor check passes", () => {
+    expect(fs.existsSync(path.join(WT, "fsr_src", "app.unmin.js"))).toBe(false);
+    expect(setup(WT).code).toBe(0);
+    const shell = path.join(WT, "fsr_src", "app.unmin.js");
+    expect(fs.lstatSync(shell).isSymbolicLink()).toBe(true);
+    expect(fs.realpathSync(shell)).toBe(fs.realpathSync(path.join(PRIMARY, "fsr_src", "app.unmin.js")));
+    expect(fs.existsSync(path.join(WT, "fsr_src", "index.js"))).toBe(true);     // tracked file stays the worktree's own
+    expect(git(WT, "status", "--porcelain")).toBe("");
+    const doctor = spawnSync("python3", [path.join(ROOT, "scripts", "fsr_src_check.py"), "--root", WT], { encoding: "utf8" });
+    expect(doctor.status).toBe(0);
   });
 
   test("the primary checkout is a no-op (nothing to link); CHECK=1 passes when its install is there", () => {
