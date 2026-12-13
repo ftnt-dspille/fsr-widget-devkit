@@ -24,7 +24,7 @@ DEV_PORT        := 14400
 TEST_PORT       := 14401
 INTROSPECT_PORT := 14403
 
-.PHONY: local-chat-docker test-e2e-docker check integrate dev-ship batch-ship harness-build doctor session-health help setup install widgets assets new-widget dev start stop test test-full test-unit test-e2e-headed test-e2e-spec turn-hermetic local-chat test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local grade-export test-designer-stage-live test-designer-apply-live test-widget-ui-live introspect introspect-gate introspect-soar ship-verify release clean widget-inspect deploy-guard promote stable release-check agent-tree status-tree test-docker
+.PHONY: local-chat-docker test-e2e-docker check integrate dev-ship batch-ship harness-build doctor session-health help setup install widgets assets new-widget dev start stop test test-full test-unit test-e2e-headed test-e2e-spec turn-hermetic local-chat test-mcp-surface-live test-live-sweep test-matrix-live test-matrix-local grade-export test-designer-stage-live test-designer-apply-live test-widget-ui-live introspect introspect-gate introspect-soar ship-verify release clean widget-inspect deploy-guard promote stable release-check agent-tree status-tree test-docker worktree-setup
 
 # --- Effect-level guards -----------------------------------------------------
 # Claude Code sets CLAUDECODE=1 in every shell it spawns. These are the real
@@ -77,6 +77,9 @@ test-docker: ## Harness jest suites in a Linux container (starts Colima if neede
 status-tree: ## One table for an agent tree: each repo's branch, head, commits ahead of main, dirty (NAME=<tree>)
 	@test -n "$(NAME)" || { echo "usage: make status-tree NAME=<tree>"; exit 2; }
 	@bash scripts/run_from_main.sh agent_tree.sh status "$(NAME)"
+
+worktree-setup: ## Make this git worktree runnable for the harness tests: link the primary checkout's node_modules (CHECK=1: report only, exit 1 when not runnable)
+	@CHECK='$(CHECK)' bash scripts/worktree_setup.sh
 
 agent-tree: ## Build a complete agent tree of all 5 repos (NAME=<name> [REPOS="connector=new:fix/x ..."]); then eval "$$(bash scripts/agent_tree.sh env <name>)"
 	@test -n "$(NAME)" || { echo "usage: make agent-tree NAME=<name> [REPOS=\"repo=branch ...\"]"; exit 2; }
@@ -324,6 +327,7 @@ release: deploy-guard harness-build ## GitHub release for one widget (USER-GATED
 doctor: ## Preflight: is anything about to make a test result lie? Also warns on docs naming missing targets/paths/variables. (LOCAL=1 no box, RELEASE=1 strict, SANITY=1 adds the ~1-2 min live sanity pass: re-check a box without pushing; STAMP=<repo dir>[:<dir>] also stamps those checkouts)
 	$(if $(LOCAL),,$(require_box))
 	@$(RFM) hooks_central.sh check
+	@CHECK=1 bash scripts/worktree_setup.sh
 	@python3 scripts/fsr_src_check.py --root "$(CURDIR)"
 	@python3 scripts/drift_check.py --connector "$(CONN_REPO)" --framework "$(FW_REPO)"
 	@$(MAKE) --no-print-directory -C $(CONN_REPO) doctor $(_FWD_BOX)
