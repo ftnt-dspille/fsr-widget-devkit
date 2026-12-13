@@ -33,7 +33,7 @@
 # "main" is each repo's UPSTREAM main (the framework's remote is not origin).
 # AT_NO_BUILD=1 skips pnpm install + harness-build (tests); AT_NO_FETCH=1 skips git fetch.
 set -euo pipefail
-(( BASH_VERSINFO[0] >= 4 )) || { echo "agent_tree: needs bash >= 4, but the bash on PATH is ${BASH_VERSION}; put a bash 4+ first on PATH" >&2; exit 2; }
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"  # FSR_TOOL_HOME: set by run_from_main.sh (this script then runs from a temp file)
 _main_of() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; dirname "$c"; }

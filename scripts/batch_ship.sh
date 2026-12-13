@@ -26,6 +26,7 @@
 # never deployed, verified, stamped or promoted, its integration is not merged, bumped or pushed, and it is reported as
 # "not promoted ... (excluded by ONLY)" when it is changed. A named role that is unchanged is a no-op. Unknown names are refused.
 set -uo pipefail
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 HERE="${FSR_TOOL_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 die() { echo "batch-ship: $*" >&2; exit 2; }
 say() { echo "batch-ship: $*"; }

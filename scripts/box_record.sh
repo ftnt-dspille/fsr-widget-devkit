@@ -24,6 +24,7 @@
 # Run:     box_record.sh warn BOX REPO DIR HEAD_SHA   (parts a deploy of HEAD_SHA would replace)
 #          box_record.sh write BOX REPO=SHA...        (integration-mode record, used by dev-ship)
 #          box_record.sh show BOX
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 BR_BASH_SOURCED=1; [[ "${BASH_SOURCE[0]}" == "$0" ]] && BR_BASH_SOURCED=0
 
 _bg() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git "$@"; }

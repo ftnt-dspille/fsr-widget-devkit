@@ -18,6 +18,7 @@
 # (upgrades rewrite themes.json and re-hash stock CSS files).
 
 set -euo pipefail
+. "${RB4_HELPER:-$(dirname "${BASH_SOURCE[0]}")/require_bash4.sh}"  # bash 4+ guard, first: see the helper
 
 UI_DIR=/opt/cyops-ui
 THEMES_DIR="$UI_DIR/css/themes"
