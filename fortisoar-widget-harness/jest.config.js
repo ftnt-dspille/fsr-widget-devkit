@@ -146,7 +146,6 @@ const PROJECTS = [
       // passing standalone every time. The work is not slow, the slice is; give
       // it headroom rather than let CPU contention read as a product failure.
       // (A genuine hang still fails, just 30s later.)
-      testTimeout: 30000,
       transform: {
         "^.+\\.tsx?$": [require.resolve("ts-jest"), {
           tsconfig: {
@@ -170,6 +169,9 @@ const PROJECTS = [
 ];
 
 module.exports = {
+  // testTimeout is a root-config option in jest 29 (not a project option: inside a project jest warned "Unknown option"
+  // and ignored it, so the 30 s budget never applied and the default 5 s did). The budget covers the spawn-heavy suites.
+  testTimeout: 30000,
   // Under Claude Code (CLAUDECODE set) the run refuses to start unless a make
   // target set VIA_MAKE=1. Runs once, before any test (TESTING.md, Guardrails).
   globalSetup: "<rootDir>/scripts/jest-via-make.js",

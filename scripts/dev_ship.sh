@@ -44,7 +44,12 @@ if [[ -z "${DEV_SHIP_NO_BOXSH:-}" ]]; then
     out="$(BOX="$BOX" bash "$CONN/scripts/box.sh" --need env,push --make 2>"$DIR/.err.$$")" \
         || { err="$(grep -v '^[[:space:]]*$' "$DIR/.err.$$" | tail -2 | tr '\n' ' ')"; rm -f "$DIR/.err.$$"; die "BOX=$BOX cannot take code: ${err}(a stable box takes code only through make stable)"; }
     rm -f "$DIR/.err.$$"; ENVF="$(printf '%s\n' "$out" | tail -1 | awk '{print $2}')"
-    [[ -n "$ENVF" ]] || die "BOX=$BOX: $CONN/scripts/box.sh named no env file (is that checkout behind main? set CONN_REPO to a current connector checkout)"
+    # --make exits 0 even when the box is refused (it prints nothing for the make variable), so the refusal reason is
+    # asked for again in plain mode: a stable box for push says so, and that is the message the operator needs.
+    if [[ -z "$ENVF" ]]; then
+        why="$(BOX="$BOX" bash "$CONN/scripts/box.sh" --need env,push 2>&1 >/dev/null | grep -v '^[[:space:]]*$' | tail -2 | tr '\n' ' ')"
+        die "BOX=$BOX: ${why:-$CONN/scripts/box.sh named no env file (is that checkout behind main? set CONN_REPO to a current connector checkout)}"
+    fi
 fi
 
 # --- the lock: held only while this script runs ----------------------------------------

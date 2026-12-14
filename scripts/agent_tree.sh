@@ -67,31 +67,9 @@ remote_of() {  # the remote main tracks in repo $1 (origin when unset)
     echo "${r:-origin}"
 }
 
-# safe_link SRC DEST: the one way this script links shared state into a tree. It refuses (rc 1, says why, changes
-# nothing) when SRC does not resolve (a dangling or looping link would be propagated into every tree), when SRC and DEST
-# are the same path (a link onto itself is a loop that destroys the real data once it replaces it), and when DEST is
-# a real file or directory (a link never replaces real data). An existing DEST symlink is repointed.
-_real() { python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1"; }
-safe_link() {
-    local src="$1" dest="$2"
-    [[ -e "$src" ]] || { echo "agent_tree: not linking $dest: $src is missing, dangling or a link loop (run make assets in the shared checkout)" >&2; return 1; }
-    [[ "$(_real "$src")" != "$(_real "$(dirname "$dest")")/$(basename "$dest")" && "$(_real "$src")" != "$(_real "$dest")" ]] \
-        || { echo "agent_tree: refusing to link $dest to itself ($src)" >&2; return 1; }
-    if [[ -e "$dest" || -L "$dest" ]] && [[ ! -L "$dest" ]]; then
-        echo "agent_tree: refusing to replace the real path $dest with a symlink" >&2; return 1
-    fi
-    mkdir -p "$(dirname "$dest")"
-    ln -sfn "$src" "$dest"
-}
-
-# _exclude_in_shared PATTERN: add PATTERN to the shared checkout's local exclude (info/exclude is per common dir,
-# so every tree sees it; it is never tracked). Used for links to untracked-but-not-ignored shared files.
-_exclude_in_shared() {
-    local ex; ex="$(git -C "$ROOT_SRC" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
-    mkdir -p "$(dirname "$ex")"
-    grep -qxF -- "$1" "$ex" 2>/dev/null || echo "$1" >> "$ex"
-}
-
+# safe_link, _exclude_in_shared and link_fsr_src live in scripts/shared_links.sh (shared with worktree_setup.sh).
+if [[ -n "${RUN_FROM_MAIN_SHA:-}" ]]; then source <(git -C "$HERE" show "$RUN_FROM_MAIN_SHA:scripts/shared_links.sh") || die "could not load shared_links.sh from main"
+else . "$HERE/scripts/shared_links.sh"; fi
 cmd_create() {
     local name="${1:?NAME required}"; shift
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "NAME must be [A-Za-z0-9._-]"
@@ -169,27 +147,7 @@ cmd_create() {
     for f in fortisoar-widget-harness/.env fortisoar-widget-harness/.harness-active-env; do
         [[ -f "$ROOT_SRC/$f" ]] && cp "$ROOT_SRC/$f" "$tree/root/$f"
     done
-    # Big read-only data stays shared: localData.js already falls back to the main
-    # checkout for captures and introspection reports. fsr_src/ is partly tracked;
-    # its ignored entries (other platform extracts the lint indexer reads) are linked
-    # one by one, so tracked files stay the tree's own.
-    local e top rest
-    while IFS= read -r e; do
-        e="${e%/}"; [[ "$e" == fsr_src || "$e" == */.DS_Store ]] && continue   # git lists the whole dir when nothing in it is tracked: never link a directory that is the tree's own
-        [[ -n "$e" && ! -e "$tree/root/$e" && ! -L "$tree/root/$e" ]] && { safe_link "$ROOT_SRC/$e" "$tree/root/$e" || true; }
-    done < <(git -C "$ROOT_SRC" ls-files --others --ignored --exclude-standard --directory -- fsr_src 2>/dev/null)
-    # The FortiSOAR app shell (fsr_src/app.unmin.js) is proprietary and never committed, but it is only
-    # ignored where the shared checkout's .gitignore has the rule: a checkout on an older branch leaves it
-    # untracked and NOT ignored, and the --ignored listing above skipped it, so a fresh tree failed make doctor.
-    # So every untracked file under fsr_src is linked by its top-level entry, and that link goes into the
-    # shared checkout's local exclude (never tracked, so a `git add -A` in a tree cannot commit it).
-    while IFS= read -r e; do
-        [[ "$e" == fsr_src/* ]] || continue
-        rest="${e#fsr_src/}"; top="fsr_src/${rest%%/*}"
-        [[ -e "$tree/root/$top" || -L "$tree/root/$top" ]] && continue
-        mkdir -p "$tree/root/fsr_src"
-        safe_link "$ROOT_SRC/$top" "$tree/root/$top" && _exclude_in_shared "/$top" || true
-    done < <(git -C "$ROOT_SRC" ls-files --others --exclude-standard -- fsr_src 2>/dev/null)
+    link_fsr_src "$ROOT_SRC" "$tree/root"
     if [[ ! -f "$ROOT_SRC/fsr_src/app.unmin.js" && ! -f "$ROOT_SRC/fsr_src/app_min/app.unmin.js" ]]; then
         echo "agent_tree: note: $ROOT_SRC has no fsr_src/app.unmin.js (the FortiSOAR app shell is never in git): run make assets there; this tree's doctor will say NOT READY until then" >&2
     fi
