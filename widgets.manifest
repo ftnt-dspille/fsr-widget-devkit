@@ -34,3 +34,4 @@ fortiGuardThreatAnalyticsDemo  https://github.com/ftnt-dspille/widget-fortiguard
 
 # Local-only widgets (no remote yet) - add a URL here once they're pushed:
 # c3charts              <url>  master
+ztpTemplateMap         https://github.com/ftnt-dspille/widget-ztpf-template-map.git            main
