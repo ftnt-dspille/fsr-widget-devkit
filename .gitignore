@@ -110,3 +110,7 @@ docs/demo-deck/
 
 # make local-chat output (screenshots, transcripts, traces)
 /scratch/
+
+# Local secrets and state (never commit)
+data/
+.playwright-mcp/
